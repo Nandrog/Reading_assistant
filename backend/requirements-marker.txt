@@ -1,0 +1,3 @@
+# Heavy, optional: needed for scanned PDFs and equations. Install after requirements.txt.
+marker-pdf==1.10.2
+six  # used by Marker but missing from its own list

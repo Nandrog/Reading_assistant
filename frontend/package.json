@@ -1,0 +1,19 @@
+{
+  "name": "reading-bot",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@serwist/next": "9.6.0",
+    "idb": "8.0.4",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "serwist": "9.6.0"
+  }
+}
