@@ -29,6 +29,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 summary { cursor: pointer; font-weight: 600; }
 li.current > a { font-weight: 700; }
 .status { color: var(--muted); }
+.goal { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 8px 0; }
+.goal p { margin: 0.3rem 0; }
+.timeleft { margin: 0.2rem 0 0.5rem; font-size: 0.9rem; }
 .error { color: var(--bad); }
 
 .player { display: flex; flex-direction: column; min-height: 100dvh; height: 100dvh; gap: 8px; overflow-y: auto; }
@@ -99,8 +102,35 @@ button.link { background: none; border: 0; padding: 4px 0; color: var(--accent);
   font-size: 0.85rem; }
 .needs { max-height: 30dvh; overflow-y: auto; }
 .needs ul { padding: 0; list-style: none; }
-.settings { font-size: 0.9rem; justify-content: space-between; }
-.settings label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* the player's controls: a few clear groups with room between them */
+.back { font-size: 0.9rem; }
+.small { font-size: 0.9rem; }
+.player h1 { font-size: 1.2rem; }
+.controls { display: flex; flex-direction: column; gap: 14px; }
+.controls > * { flex: none; margin: 0; }
+.transport { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 10px; }
+.transport button { padding: 0.7rem 0.4rem; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; }
+.pair button { font-size: 0.9rem; }
+.speed { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; font-size: 0.9rem; }
+.speed input { grid-column: 1 / -1; width: 100%; padding: 0; }
+.options .modes { margin-bottom: 8px; }
+
+/* the book on the whole screen */
+.leaves { cursor: zoom-in; }
+.book.full { position: fixed; inset: 0; z-index: 50; background: #2b2117; gap: 0; }
+.full .pager, .full .legend { display: none; }
+.full .leaves { container-type: size; display: flex; overflow: auto; justify-content: flex-start;
+  align-items: flex-start; border-radius: 0; padding: 8px;
+  background: transparent; cursor: default; }
+.full .spread, .full .spread.one, .full .spread.two { flex: none; margin: auto; max-width: none;
+  width: calc(min(100cqw - 16px, (100cqh - 8px) * var(--ratio)) * var(--zoom)); }
+.magnified .leaves { cursor: grab; touch-action: pan-x pan-y; user-select: none; }
+.floating { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 16px);
+  padding: 8px; border-radius: 12px; background: rgba(20, 16, 10, 0.88); transition: opacity 0.3s; }
+.floating button { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+.floating.hidden:not(:hover):not(:focus-within) { opacity: 0; pointer-events: none; }
 
 /* Wide screens: the open book fills the height, with the controls beside it. */
 @media (min-width: 900px) {

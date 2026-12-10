@@ -2,11 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AskBar from "@/components/AskBar";
 import BookView, { StoredImage } from "@/components/BookView";
-import { Offline, flushQueue, loadExplanation, loadLayout, loadLibrary, loadProgress, loadSection, request, saveProgress,
-  saveBookMode, saveSettings, transcribe } from "@/lib/api";
+import { goalLine } from "@/components/Goal";
+import { Offline, flushQueue, loadEstimate, loadExplanation, loadLayout, loadLibrary, loadProgress, loadSection, request,
+  saveProgress, saveBookMode, savePace, saveSettings, transcribe } from "@/lib/api";
+import { ENOUGH, addPace, chaptersDone, goalPlan, inWords, timeLeft } from "@/lib/estimate";
 import { MODES, advance, changeSpeed, fitToMode, parseCommand, validPosition } from "@/lib/flow";
 import * as store from "@/lib/store";
 import { useSpeaker } from "@/lib/useSpeaker";
+import { useStudyClock } from "@/lib/useStudyClock";
 
 const PHASE_NAMES = {
   READING: "Reading", EXPLAINING: "Explanation", SECTION_CONVERSATION: "Section conversation",
@@ -32,6 +35,7 @@ export default function Study() {
   const [needs, setNeeds] = useState([]);      // the "Needs explaining" list
   const [layout, setLayout] = useState(null);  // pages of this section and where each sentence is
   const [view, setView] = useState("book");    // "book" or "text"
+  const [sizes, setSizes] = useState(null);    // for the "time left" estimate
 
   const entry = useRef(0);          // changes each time we move, so late replies are ignored
   const positionRef = useRef(null);
@@ -113,8 +117,27 @@ export default function Study() {
     return () => { gone = true; };
   }, [section?.id]);
 
+  // Fetched again for each section and phase: opened sections and new explanations give better lengths.
+  useEffect(() => {
+    if (!position?.bookId) return undefined;
+    let gone = false;
+    loadEstimate(position.bookId).then((d) => !gone && setSizes({ ...d, bookId: position.bookId })).catch(() => {});
+    return () => { gone = true; };
+  }, [position?.bookId, position?.phase, section?.id]);
+
   const speed = position && (position.phase === "READING" ? settings?.reading_speed : settings?.explaining_speed);
   useEffect(() => { if (speed) speaker.setRate(speed); }, [speed, speaker]);
+
+  const line = sentences[position?.sentence];
+  useStudyClock({
+    started, mode, sectionId: position?.sectionId, phase: position?.phase, sentence: position?.sentence,
+    talk: TALK_KINDS[position?.phase], opened: messages.length > 0, playing: speaker.playing,
+    waiting: Boolean(speaker.preparing), busy,
+    audioSeconds: line && sizes && speed ? line.text.length / sizes.letters_per_second / speed : 0,
+  }, (record) => {
+    setSizes((d) => d && addPace(d, record));
+    savePace(record);
+  });
   useEffect(() => { currentLine.current?.scrollIntoView({ block: "center", behavior: "smooth" }); },
     [position?.sentence, position?.phase]);
 
@@ -413,6 +436,18 @@ export default function Study() {
   const bookSentence = !samePages ? null
     : position.phase === "READING" ? position.sentence : layout.sentences.length;
 
+  // How much of this reading or explanation is already heard, by length.
+  const lines = sentences.length ? sentences : position.phase === "READING" ? section?.sentences || [] : [];
+  const letters = (list) => list.reduce((sum, s) => sum + s.text.length, 0);
+  const left = sizes?.bookId === book.id && timeLeft(book, sizes, position, {
+    mode, depth: settings.depth, readingSpeed: settings.reading_speed, explainingSpeed: settings.explaining_speed,
+    done: !talking && section?.id === position.sectionId && lines.length
+      ? letters(lines.slice(0, position.sentence)) / letters(lines) : 0,
+  });
+  const chapterLeft = left && book.chapters.length > 1 && left.chapters[0];
+  const plan = left && book.goal && book.chapters.length > 1 &&
+    goalPlan(book.goal, { total: book.chapters.length, done: chaptersDone(book, position), left });
+
   function chooseView(next) {
     setView(next);
     localStorage.setItem("view", next);
@@ -426,37 +461,25 @@ export default function Study() {
     <main className="player">
       <div className="head">
       <header>
-        <a className="button" href={`/book?id=${book.id}`}>Back to contents</a>
-        <p className="muted">{book.title}</p>
+        <a className="back" href={`/book?id=${book.id}`}>Back to contents</a>
         <h1>{section?.title}</h1>
-        <p className="muted">{chapter.title} · <strong>{PHASE_NAMES[position.phase]}</strong></p>
-        <div className="modes" role="group" aria-label="Study mode">
-          {Object.entries(MODES).map(([key, name]) => (
-            <button key={key} className={key === mode ? "primary" : ""} aria-pressed={key === mode}
-              onClick={() => key !== mode && switchMode(key)}>{name}</button>
-          ))}
-        </div>
-        {mode !== (book.mode || "full") &&
-          <button className="link" onClick={makeDefault}>Make “{MODES[mode]}” the default for this book</button>}
+        <p className="muted small">{chapter.title} · <strong>{PHASE_NAMES[position.phase]}</strong></p>
+        {left && (
+          <p className="timeleft" title={sizes.totals[mode]?.covered >= ENOUGH
+            ? "Based on your speed and your own pace so far."
+            : "Based on your speed and a starting guess. It adjusts as you study."}>
+            {chapterLeft && <>Chapter: <strong>{inWords(chapterLeft.seconds)}</strong> left<br /></>}
+            Book: <strong>{inWords(left.book)}</strong> left
+            {plan && <><br />{goalLine(plan)}</>}
+          </p>
+        )}
       </header>
-
-      {!started && <button className="primary big" onClick={start}>
-        {position.sentence > 0 || position.phase !== "READING" ? "Resume" : "Start"}
-      </button>}
-
-      {hasPages && (
-        <div className="modes" role="group" aria-label="View">
-          <button className={view === "book" ? "primary" : ""} onClick={() => chooseView("book")}>Book pages</button>
-          <button className={view === "text" ? "primary" : ""} onClick={() => chooseView("text")}>
-            {position.phase === "EXPLAINING" ? "Explanation text" : "Plain text"}
-          </button>
-        </div>
-      )}
       </div>
 
       <div className="stage">
       {showBook && (
-        <BookView key={position.bookId} layout={layout} current={bookSentence}
+        <BookView key={position.bookId} layout={layout} current={bookSentence} playing={speaker.playing}
+          onToggle={started && !playingAnswer ? (speaker.playing ? speaker.pause : speaker.resume) : undefined}
           onJump={(i) => started && position.phase === "READING" && !answering.current && speaker.jump(i)} />
       )}
       {!showBook && <div className="text">
@@ -509,16 +532,24 @@ export default function Study() {
         {(error || speaker.problem) && <p className="error" role="alert">{error || speaker.problem}{" "}
           <button onClick={() => (error ? enter(positionRef.current) : speaker.resume())}>Try again</button></p>}
 
+        {!started && <button className="primary big" onClick={start}>
+          {position.sentence > 0 || position.phase !== "READING" ? "Resume" : "Start"}
+        </button>}
+
         {started && <>
-          <div className="row">
-            {!talking && !playingAnswer && <>
-              <button onClick={() => speaker.jump(position.sentence - 1)}>Previous sentence</button>
+          {!talking && !playingAnswer && (
+            <div className="transport">
+              <button aria-label="Previous sentence" title="Previous sentence"
+                onClick={() => speaker.jump(position.sentence - 1)}>Previous</button>
               <button className="primary" onClick={speaker.playing ? speaker.pause : speaker.resume}>
                 {speaker.playing ? "Pause" : "Play"}
               </button>
-              <button onClick={() => speaker.jump(position.sentence + 1)}>Next sentence</button>
-              <button onClick={didNotGetThat}>I didn&apos;t get that</button>
-            </>}
+              <button aria-label="Next sentence" title="Next sentence"
+                onClick={() => speaker.jump(position.sentence + 1)}>Next</button>
+            </div>
+          )}
+          <div className="pair">
+            {!talking && !playingAnswer && <button onClick={didNotGetThat}>I didn&apos;t get that</button>}
             {position.phase === "READING" && <button onClick={skipToExplanation}>
               {mode === "full" ? "Skip to explanation" : "Explain this section"}
             </button>}
@@ -532,17 +563,39 @@ export default function Study() {
             placeholder={talking ? "Type your answer or question" : "Type a question"} />}
         </>}
 
-        <div className="row settings">
-          <label>Speed ({position.phase === "READING" ? "reading" : "explaining"}) {settings[speedKey].toFixed(2)}×
-            <input type="range" min="0.5" max="2" step="0.05" value={settings[speedKey]}
-              onChange={(e) => updateSettings({ [speedKey]: Number(e.target.value) })} />
-          </label>
-          <label>Explanation depth
+        <label className="speed">
+          <span>Speed ({position.phase === "READING" ? "reading" : "explaining"})</span>
+          <strong>{settings[speedKey].toFixed(2)}×</strong>
+          <input type="range" min="0.5" max="2" step="0.05" value={settings[speedKey]}
+            onChange={(e) => updateSettings({ [speedKey]: Number(e.target.value) })} />
+        </label>
+
+        <details className="options">
+          <summary>Options <span className="muted">· {MODES[mode]}</span></summary>
+          <p className="muted small">Study mode</p>
+          <div className="modes" role="group" aria-label="Study mode">
+            {Object.entries(MODES).map(([key, name]) => (
+              <button key={key} className={key === mode ? "primary" : ""} aria-pressed={key === mode}
+                onClick={() => key !== mode && switchMode(key)}>{name}</button>
+            ))}
+          </div>
+          {mode !== (book.mode || "full") &&
+            <button className="link" onClick={makeDefault}>Make “{MODES[mode]}” the default for this book</button>}
+          {hasPages && <>
+            <p className="muted small">View</p>
+            <div className="modes" role="group" aria-label="View">
+              <button className={view === "book" ? "primary" : ""} onClick={() => chooseView("book")}>Book pages</button>
+              <button className={view === "text" ? "primary" : ""} onClick={() => chooseView("text")}>
+                {position.phase === "EXPLAINING" ? "Explanation text" : "Plain text"}
+              </button>
+            </div>
+          </>}
+          <label className="row small">Explanation depth
             <select value={settings.depth} onChange={(e) => updateSettings({ depth: e.target.value })}>
               <option value="quick">quick</option><option value="normal">normal</option><option value="deep">deep</option>
             </select>
           </label>
-        </div>
+        </details>
       </div>
     </main>
   );

@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS chapter_summary (
     chapter_id INTEGER PRIMARY KEY REFERENCES chapter(id) ON DELETE CASCADE,
     text TEXT NOT NULL, sentences TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS goal (   -- reading goal: chapters a day, counted from a start date and chapter
+    book_id INTEGER PRIMARY KEY REFERENCES book(id) ON DELETE CASCADE,
+    chapters REAL NOT NULL, started TEXT NOT NULL, first_chapter INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS section_size (   -- printed words, for the "time left" estimate
+    section_id INTEGER PRIMARY KEY REFERENCES section(id) ON DELETE CASCADE, words INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pace (   -- how long you really took; covered = length of the audio you got through
+    id INTEGER PRIMARY KEY, kind TEXT NOT NULL, seconds REAL NOT NULL, covered REAL NOT NULL, created REAL NOT NULL);
 """
 
 DEFAULT_SETTINGS = {"reading_speed": 1.0, "explaining_speed": 1.0, "depth": "deep", "current_book": None}

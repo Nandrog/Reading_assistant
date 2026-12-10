@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { flushQueue, loadLibrary, request } from "@/lib/api";
+import { flushQueue, loadEstimate, loadLibrary, request } from "@/lib/api";
+import { goalPlan, inCalendar, inWords, overview } from "@/lib/estimate";
 import * as store from "@/lib/store";
 import { useSpeaker } from "@/lib/useSpeaker";
 
@@ -11,6 +12,7 @@ export default function Library() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const speaker = useSpeaker();
+  const [sizes, setSizes] = useState({}); // by book id, for the "time left" lines
 
   const refresh = useCallback(async () => {
     try {
@@ -27,6 +29,27 @@ export default function Library() {
     window.addEventListener("online", sync);
     return () => window.removeEventListener("online", sync);
   }, [refresh]);
+
+  const ids = library?.books.map((b) => b.id).join();
+  useEffect(() => {
+    ids?.split(",").filter(Boolean).forEach((id) =>
+      loadEstimate(Number(id)).then((data) => setSizes((all) => ({ ...all, [id]: data }))).catch(() => {}));
+  }, [ids]);
+
+  function timeLines(book) {
+    const { done, left } = overview(book, sizes[book.id], library.settings);
+    if (!left) return null;
+    const plan = book.goal && book.chapters.length > 1 &&
+      goalPlan(book.goal, { total: book.chapters.length, done, left });
+    return (
+      <p className="timeleft">
+        {book.chapters.length > 1 && left.chapters[0] &&
+          <>Chapter: <strong>{inWords(left.chapters[0].seconds)}</strong> left · </>}
+        Book: <strong>{inWords(left.book)}</strong> left
+        {plan && !plan.finished && <><br />Goal: finish by {inCalendar(plan.finish)}</>}
+      </p>
+    );
+  }
 
   async function act(label, work) {
     setBusy(label);
@@ -76,6 +99,7 @@ export default function Library() {
         {books.map((book, i) => (
           <li key={book.id}>
             <a className="title" href={`/book?id=${book.id}`}>{book.title}</a>
+            {timeLines(book)}
             <div className="row">
               <a className="button primary" href={`/study?book=${book.id}`}>{book.progress ? "Continue" : "Study"}</a>
               <button disabled={i === 0 || Boolean(busy)} onClick={() => reorder(i, -1)} >Move up</button>

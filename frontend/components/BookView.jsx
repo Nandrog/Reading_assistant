@@ -3,6 +3,7 @@
 // has been read, what is being read and what is to come, and turns the pages.
 import { useEffect, useRef, useState } from "react";
 import * as store from "@/lib/store";
+import { useFullScreen } from "./useFullScreen";
 
 const found = new Map(); // pictures already located, so a turning page is never blank
 
@@ -40,7 +41,7 @@ function useWide() {
 }
 
 function Page({ number, book, side = "" }) {
-  const { layout, current, onJump, currentRef, count, size, urlOf } = book;
+  const { layout, current, onMark, currentRef, count, size, urlOf } = book;
   if (number < 1 || number > count) return <div className={`page endpaper ${side}`} style={size} />;
   const marks = [];
   layout.sentences.forEach((sentence, i) => {
@@ -49,7 +50,7 @@ function Page({ number, book, side = "" }) {
       const state = i > current ? "ahead" : i === current ? "now" : "read";
       marks.push(
         <span key={`${i}-${j}`} className={`mark ${state}`} ref={state === "now" && j === 0 ? currentRef : null}
-          onClick={() => onJump(i)}
+          onClick={(event) => onMark(event, i)}
           style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }} />,
       );
     });
@@ -64,7 +65,8 @@ function Page({ number, book, side = "" }) {
 }
 
 // layout: from the server. current: the sentence being read (null = no highlighting).
-export default function BookView({ layout, current, onJump }) {
+// onToggle (play or pause) is left out until reading has started.
+export default function BookView({ layout, current, onJump, playing, onToggle }) {
   const wide = useWide();
   const step = wide ? 2 : 1;
   const count = layout.page_count;
@@ -81,7 +83,8 @@ export default function BookView({ layout, current, onJump }) {
   const [turn, setTurn] = useState(null);       // { from, direction }
   const currentRef = useRef(null);
   const scroller = useRef(null);
-  const swipe = useRef(null);
+  const drag = useRef(null);    // where the pointer went down
+  const moved = useRef(false);  // true after a swipe or a drag, which is not a click
 
   const here = openingFor(shown);
 
@@ -107,17 +110,6 @@ export default function BookView({ layout, current, onJump }) {
     }
   }, [here, step, count]); // eslint-disable-line
 
-  // On a narrow screen, keep the line being read in view.
-  useEffect(() => {
-    const box = scroller.current;
-    const mark = currentRef.current;
-    if (!follow || !box || !mark || turn || wide) return;
-    const top = mark.getBoundingClientRect().top - box.getBoundingClientRect().top;
-    if (top < 20 || top > box.clientHeight - 60) {
-      box.scrollBy({ top: top - box.clientHeight / 3, behavior: "smooth" });
-    }
-  }, [current, here, follow, turn, wide]);
-
   const canGoBack = here > openingFor(1);
   const canGoOn = here + step <= count;
 
@@ -128,15 +120,67 @@ export default function BookView({ layout, current, onJump }) {
     open(next);
   }
 
+  const full = useFullScreen(scroller, { flip, onToggle });
+  const { zoom } = full;
+
+  // On a narrow or magnified view, keep the line being read in sight.
+  useEffect(() => {
+    const box = scroller.current;
+    const mark = currentRef.current;
+    if (!follow || !box || !mark || turn || (wide && !full.on)) return;
+    const line = mark.getBoundingClientRect();
+    const frame = box.getBoundingClientRect();
+    const top = line.top - frame.top;
+    const left = line.left - frame.left;
+    const by = {};
+    if (top < 20 || top > box.clientHeight - 60) by.top = top - box.clientHeight / 3;
+    if (left < 0 || line.right > frame.right) by.left = left - 20;
+    if (by.top !== undefined || by.left !== undefined) box.scrollBy({ ...by, behavior: "smooth" });
+  }, [current, here, follow, turn, wide, full.on, zoom]);
+
+  // Swipe turns the page. When magnified, dragging moves around the page instead.
+  const magnified = full.on && zoom > 1;
+
+  function pointerDown(event) {
+    moved.current = false;
+    drag.current = { x: event.clientX, y: event.clientY, mouse: event.pointerType === "mouse" };
+  }
+
+  function pointerMove(event) {
+    const from = drag.current;
+    if (!from || !from.mouse || !magnified || !event.buttons) return;
+    const dx = event.clientX - from.x;
+    const dy = event.clientY - from.y;
+    if (!moved.current && Math.hypot(dx, dy) < 6) return;
+    moved.current = true;
+    scroller.current.scrollBy(-dx, -dy);
+    drag.current = { ...from, x: event.clientX, y: event.clientY };
+  }
+
   function pointerUp(event) {
-    if (swipe.current === null) return;
-    const moved = event.clientX - swipe.current;
-    swipe.current = null;
-    if (Math.abs(moved) > 60) flip(moved < 0 ? 1 : -1);
+    const from = drag.current;
+    drag.current = null;
+    if (!from || magnified) return;
+    const across = event.clientX - from.x;
+    if (Math.abs(across) > 60) {
+      moved.current = true;
+      flip(across < 0 ? 1 : -1);
+    }
+  }
+
+  // A click on the book fills the screen with it. There, a click on a sentence reads from it.
+  function clickBook() {
+    if (!moved.current && !full.on) full.enter();
+  }
+
+  function onMark(event, i) {
+    if (!full.on || moved.current) return;
+    event.stopPropagation();
+    onJump(i);
   }
 
   const size = { aspectRatio: `${first.width} / ${first.height}` };
-  const book = { layout, current, onJump, currentRef, count, size, urlOf };
+  const book = { layout, current, onMark, currentRef, count, size, urlOf };
   const still = { ...book, currentRef: undefined };
   const forward = turn?.direction === "forward";
   const done = layout.sentences.length && current !== null ? Math.round((current / layout.sentences.length) * 100) : 0;
@@ -177,18 +221,31 @@ export default function BookView({ layout, current, onJump }) {
   }
 
   return (
-    <div className="book">
-      <div className="leaves" ref={scroller} onPointerDown={(e) => { swipe.current = e.clientX; }}
-        onPointerUp={pointerUp}>
+    <div className={`book ${full.on ? "full" : ""} ${magnified ? "magnified" : ""}`} ref={full.root}>
+      <div className="leaves" ref={scroller} onPointerDown={pointerDown} onPointerMove={pointerMove}
+        onPointerUp={pointerUp} onClick={clickBook}>
         <div className={`spread ${wide ? "two" : "one"}`}
-          style={{ "--ratio": (first.width * step) / first.height }}>
+          style={{ "--ratio": (first.width * step) / first.height, "--zoom": zoom }}>
           {pages}
         </div>
       </div>
+      {full.on && (
+        <div className={`floating ${full.tools ? "" : "hidden"}`} role="toolbar" aria-label="Full screen">
+          <button onClick={() => full.magnify(-1)} disabled={zoom <= 1}>Zoom out</button>
+          <button onClick={() => full.magnify(0)} title="Back to the whole page">{Math.round(zoom * 100)}%</button>
+          <button onClick={() => full.magnify(1)} disabled={zoom >= 3}>Zoom in</button>
+          <button onClick={() => flip(-1)} disabled={!canGoBack}>Previous page</button>
+          <button onClick={() => flip(1)} disabled={!canGoOn}>Next page</button>
+          {onToggle && <button onClick={onToggle}>{playing ? "Pause" : "Play"}</button>}
+          {!follow && <button onClick={() => setFollow(true)}>Back to the reading</button>}
+          <button className="primary" onClick={full.leave}>Close (Esc)</button>
+        </div>
+      )}
       <div className="pager">
         <button onClick={() => flip(-1)} disabled={!canGoBack}>Previous page</button>
         <span className="muted">{visible.length > 1 ? `Pages ${visible.join(" and ")}` : `Page ${visible[0]}`}</span>
         <button onClick={() => flip(1)} disabled={!canGoOn}>Next page</button>
+        <button onClick={full.enter}>Full screen</button>
         {!follow && <button className="primary" onClick={() => setFollow(true)}>Back to the reading</button>}
       </div>
       <div className="legend">

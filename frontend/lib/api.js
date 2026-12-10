@@ -63,6 +63,22 @@ export async function saveBookMode(bookId, mode) {
   }
 }
 
+// goal = { chapters, started, first_chapter }, or null for no goal
+export async function saveGoal(bookId, goal) {
+  const library = await store.get("cache", "library");
+  if (library) {
+    const books = library.books.map((b) => (b.id === bookId ? { ...b, goal } : b));
+    await store.put("cache", { ...library, books }, "library");
+  }
+  const body = goal || { chapters: null };
+  try {
+    await request(`/books/${bookId}/goal`, { method: "PUT", json: body });
+  } catch (error) {
+    if (!(error instanceof Offline)) throw error;
+    await store.put("queue", { type: "goal", bookId, body });
+  }
+}
+
 // ---------- progress: newest wins, on this device or the server ----------
 
 export async function saveProgress(position) {
@@ -100,6 +116,28 @@ export async function loadProgress(bookId) {
     if (!(error instanceof Offline)) throw error;
   }
   return local || null;
+}
+
+// ---------- time left ----------
+
+export async function loadEstimate(bookId) {
+  try {
+    const data = await request(`/books/${bookId}/estimate`);
+    await store.put("cache", data, `estimate-${bookId}`);
+    return data;
+  } catch (error) {
+    const saved = await store.get("cache", `estimate-${bookId}`);
+    if (error instanceof Offline && saved) return saved;
+    throw error;
+  }
+}
+
+export async function savePace(record) {
+  try {
+    await request("/pace", { method: "POST", json: record });
+  } catch (error) {
+    if (error instanceof Offline) await store.put("queue", { type: "pace", body: record });
+  }
 }
 
 // ---------- downloads ----------
@@ -174,6 +212,8 @@ export async function flushQueue() {
         if (item.type === "settings") await request("/settings", { method: "PUT", json: item.body });
         else if (item.type === "mode") await request(`/books/${item.bookId}/mode`, { method: "PUT", json: item.body });
         else if (item.type === "struggle") await request("/struggle", { method: "POST", json: item.body });
+        else if (item.type === "goal") await request(`/books/${item.bookId}/goal`, { method: "PUT", json: item.body });
+        else if (item.type === "pace") await request("/pace", { method: "POST", json: item.body });
         else {
           const question = item.audio ? await transcribe(item.audio) : item.body.question;
           if (question) {

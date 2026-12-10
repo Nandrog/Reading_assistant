@@ -104,8 +104,36 @@ To listen offline on the phone, set the book's default mode to Just read, then p
 While reading, the player shows your PDF as an open book (two facing pages on a wide screen, one on a phone): sentences already read are shaded
 blue, the one being read is yellow, and what is still to come is left white. Pages turn with
 the voice. Use **Previous page** and **Next page**, or swipe, to leaf through the whole book (the voice carries on), and press
-**Back to the reading** to follow it again. Tap a sentence to read from there. **Plain text**
-switches back to the simple view. Scanned books show their pages without highlighting.
+**Back to the reading** to follow it again. **Plain text**
+switches back to the simple view (it is under **Options**). Scanned books show their pages without highlighting.
+
+**Full screen:** click the book (or press **Full screen**) to see only the book. **Esc** or **Close**
+brings the buttons back. There, clicking a sentence reads from it, and you can magnify up to 300%
+with **Zoom in** / **Zoom out**, the + and - keys, or Ctrl and the mouse wheel; drag to move around.
+0 shows the whole page, the left and right keys turn pages, and the space bar pauses. The buttons fade
+after a few seconds and return when you move the mouse or tap.
+
+## Time left
+
+The player shows how long is left in the chapter and in the book (books without chapters show
+only the book). The contents page shows it for each chapter too. It is worked out from:
+
+- **Length:** the audio still to hear, divided by your speed. A section you have not opened is
+  estimated from its word count, so the figure is corrected a little as you open sections.
+- **Your pace:** how long you really take, with pauses, questions and replays. Waiting for audio,
+  and more than two minutes without touching anything while nothing plays, are not counted.
+- **Conversations** (Full tutor only): your own average length, and the explanation depth you chose.
+
+It starts with a guess (pauses and questions add 5 to 15 percent) and moves to your own figures
+as you study. It is measured from your position, so sections you jumped over count as done.
+
+## Reading goal
+
+On a book's contents page, choose a goal such as **1 chapter a day** (up to 3 a day, or as slow as
+1 a week). It shows the date you will finish, what is due today and how long that takes, and the
+average time a day. The player and the library show a short version. A chapter counts as done once
+you have moved on to the next one. If you fall behind, **Start the goal again from today** gives a
+fresh plan. The goal is saved per book and shared by your laptop and phone.
 
 ## Using the player
 
@@ -114,7 +142,7 @@ switches back to the simple view. Scanned books show their pages without highlig
 | Hold to ask | Hold, speak, release. Reading pauses, you get an answer, then the same sentence starts again |
 | Type a question | The same, typed |
 | I didn't get that | Marks the paragraph as a weak point |
-| Tap a sentence | Jump to it |
+| Tap a sentence | Jump to it (in the book view, in full screen) |
 | Speed | 0.5 to 2 times. Reading and explaining are remembered separately |
 | Depth | quick, normal or deep. Applies from the next explanation |
 

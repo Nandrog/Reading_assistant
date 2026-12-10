@@ -3,17 +3,18 @@ import json
 import shutil
 import tempfile
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import config, db
 from .books import importer, layout
 from .speech import audio
-from .study import buffer, progress
+from .study import buffer, estimate, progress
 from .tutor import groq_client, tutor
 
 
@@ -65,6 +66,7 @@ def library():
         for chapter in book["chapters"]:
             chapter["sections"] = [s for s in sections if s["chapter_id"] == chapter["id"]]
         book["progress"] = progress.get(book["id"])
+        book["goal"] = db.one("SELECT chapters, started, first_chapter FROM goal WHERE book_id = ?", book["id"])
     return {"books": books, "settings": db.get_settings()}
 
 
@@ -97,8 +99,9 @@ def delete_book(book_id: int):
     row = db.one("SELECT file FROM book WHERE id = ?", book_id)
     if not row:
         raise KeyError("No such book")
-    db.run("DELETE FROM book WHERE id = ?", book_id)
-    Path(row["file"]).unlink(missing_ok=True)  # our own copy, never your original
+    with estimate.LOCK:  # a count for "time left" may have the file open
+        db.run("DELETE FROM book WHERE id = ?", book_id)
+        Path(row["file"]).unlink(missing_ok=True)  # our own copy, never your original
     shutil.rmtree(config.DATA_DIR / "images" / str(book_id), ignore_errors=True)
     return {"ok": True}
 
@@ -123,6 +126,26 @@ def set_mode(book_id: int, body: ModeBody):
     if not db.one("SELECT 1 FROM book WHERE id = ?", book_id):
         raise KeyError("No such book")
     db.run("UPDATE book SET mode = ? WHERE id = ?", body.mode, book_id)
+    return {"ok": True}
+
+
+class GoalBody(BaseModel):
+    chapters: float | None = Field(None, gt=0, le=20)  # chapters a day; empty = no goal
+    started: date | None = None  # the day it begins, by the device's calendar
+    first_chapter: int = Field(0, ge=0)
+
+
+@app.put("/api/books/{book_id}/goal")
+def set_goal(book_id: int, body: GoalBody):
+    if not db.one("SELECT 1 FROM book WHERE id = ?", book_id):
+        raise KeyError("No such book")
+    if body.chapters is None:
+        db.run("DELETE FROM goal WHERE book_id = ?", book_id)
+    elif body.started is None:
+        raise ValueError("A goal needs a start date.")
+    else:
+        db.run("INSERT OR REPLACE INTO goal VALUES (?,?,?,?)",
+               book_id, body.chapters, body.started.isoformat(), body.first_chapter)
     return {"ok": True}
 
 
@@ -310,6 +333,25 @@ def transcribe(file: UploadFile = File(...)):
     if not data:
         raise ValueError("The recording is empty.")
     return {"text": groq_client.transcribe(data, Path(file.filename or "question.webm").name)}
+
+
+# ---------- time left ----------
+
+@app.get("/api/books/{book_id}/estimate")
+def book_estimate(book_id: int):
+    return estimate.for_book(book_id)
+
+
+class PaceBody(BaseModel):
+    kind: str
+    seconds: float
+    covered: float = 0.0
+
+
+@app.post("/api/pace")
+def pace(body: PaceBody):
+    estimate.record(body.kind, body.seconds, body.covered)
+    return {"ok": True}
 
 
 # ---------- progress and settings ----------
