@@ -9,7 +9,7 @@ export function useFullScreen(scroller, actions) {
   const root = useRef(null);
   const [on, setOn] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const [tools, setTools] = useState(true); // the floating buttons fade away while you read
+  const [tools, setTools] = useState(true); // the floating buttons show only when you ask for them
   const latest = useRef(actions);
   latest.current = actions;
 
@@ -35,10 +35,10 @@ export function useFullScreen(scroller, actions) {
     const show = () => {
       setTools(true);
       clearTimeout(timer);
-      timer = setTimeout(() => setTools(false), 3000);
+      timer = setTimeout(() => setTools(false), 2000);
     };
     const key = (event) => {
-      show();
+      if (event.key === "Tab") show(); // the other keys work without bringing the buttons up
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "Escape") leave();
       else if (event.key === "+" || event.key === "=") magnify(1);

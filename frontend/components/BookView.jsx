@@ -85,6 +85,7 @@ export default function BookView({ layout, current, onJump, playing, onToggle })
   const scroller = useRef(null);
   const drag = useRef(null);    // where the pointer went down
   const moved = useRef(false);  // true after a swipe or a drag, which is not a click
+  const asking = useRef(false); // a tap that only brings the hidden buttons back
 
   const here = openingFor(shown);
 
@@ -143,6 +144,7 @@ export default function BookView({ layout, current, onJump, playing, onToggle })
 
   function pointerDown(event) {
     moved.current = false;
+    asking.current = full.on && !full.tools && event.pointerType !== "mouse";
     drag.current = { x: event.clientX, y: event.clientY, mouse: event.pointerType === "mouse" };
   }
 
@@ -174,7 +176,7 @@ export default function BookView({ layout, current, onJump, playing, onToggle })
   }
 
   function onMark(event, i) {
-    if (!full.on || moved.current) return;
+    if (!full.on || moved.current || asking.current) return;
     event.stopPropagation();
     onJump(i);
   }
@@ -230,7 +232,8 @@ export default function BookView({ layout, current, onJump, playing, onToggle })
         </div>
       </div>
       {full.on && (
-        <div className={`floating ${full.tools ? "" : "hidden"}`} role="toolbar" aria-label="Full screen">
+        <div className={`floating ${full.tools ? "" : "hidden"}`} role="toolbar" aria-label="Full screen"
+          onMouseDown={(event) => event.preventDefault()}> {/* a clicked button must not stay selected */}
           <button onClick={() => full.magnify(-1)} disabled={zoom <= 1}>Zoom out</button>
           <button onClick={() => full.magnify(0)} title="Back to the whole page">{Math.round(zoom * 100)}%</button>
           <button onClick={() => full.magnify(1)} disabled={zoom >= 3}>Zoom in</button>

@@ -130,7 +130,7 @@ button.link { background: none; border: 0; padding: 4px 0; color: var(--accent);
   display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 16px);
   padding: 8px; border-radius: 12px; background: rgba(20, 16, 10, 0.88); transition: opacity 0.3s; }
 .floating button { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
-.floating.hidden:not(:hover):not(:focus-within) { opacity: 0; pointer-events: none; }
+.floating.hidden:not(:focus-within) { opacity: 0; pointer-events: none; }
 
 /* Wide screens: the open book fills the height, with the controls beside it. */
 @media (min-width: 900px) {

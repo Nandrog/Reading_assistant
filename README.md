@@ -110,8 +110,8 @@ switches back to the simple view (it is under **Options**). Scanned books show t
 **Full screen:** click the book (or press **Full screen**) to see only the book. **Esc** or **Close**
 brings the buttons back. There, clicking a sentence reads from it, and you can magnify up to 300%
 with **Zoom in** / **Zoom out**, the + and - keys, or Ctrl and the mouse wheel; drag to move around.
-0 shows the whole page, the left and right keys turn pages, and the space bar pauses. The buttons fade
-after a few seconds and return when you move the mouse or tap.
+0 shows the whole page, the left and right keys turn pages, and the space bar pauses. The buttons disappear
+after 2 seconds; move the mouse or tap to bring them back (on a phone, that first tap does not move the reading).
 
 ## Time left
 
