@@ -60,7 +60,10 @@ export default function AppShell({ children, active = "library" }) {
               <small>{profile?.email || "My profile"}</small>
             </span>
           </a>
-          <button type="button" className="icon-button signout" onClick={signOut} aria-label="Sign out">↗</button>
+          <button type="button" className="logout-button" onClick={signOut}>
+            <span aria-hidden="true">↗</span>
+            <span>Log out</span>
+          </button>
         </div>
       </aside>
       <button type="button" className="nav-backdrop" onClick={() => setOpen(false)} aria-label="Close navigation" />

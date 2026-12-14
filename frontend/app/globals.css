@@ -206,9 +206,9 @@ button.link { background: none; border: 0; padding: 4px 0; color: var(--accent);
 .nav-icon { width: 30px; height: 30px; display: grid; place-items: center;
   border: 1px solid var(--line); border-radius: 9px; background: var(--card);
   font-family: Georgia, serif; }
-.nav-profile { margin-top: auto; display: flex; align-items: center;
+.nav-profile { margin-top: auto; display: flex; flex-direction: column; align-items: stretch;
   border-top: 1px solid var(--line); padding-top: 14px; }
-.profile-link { flex: 1; min-width: 0; }
+.profile-link { width: 100%; min-width: 0; }
 .avatar { width: 38px; height: 38px; flex: none; display: grid; place-items: center;
   border-radius: 50%; background: var(--accent); color: var(--accent-ink);
   font-weight: 800; text-decoration: none; overflow: hidden; }
@@ -219,6 +219,9 @@ button.link { background: none; border: 0; padding: 4px 0; color: var(--accent);
 .icon-button { width: 40px; height: 40px; display: grid; place-items: center;
   padding: 0; border-radius: 10px; }
 .signout { border: 0; background: transparent; }
+.logout-button { display: flex; align-items: center; justify-content: center; gap: 7px;
+  width: 100%; min-height: 40px; margin: 10px 8px 0; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--card); color: var(--bad); font-size: .88rem; font-weight: 800; }
 .app-content { min-width: 0; }
 .mobile-header, .nav-backdrop { display: none; }
 .content-page, .library-page { max-width: 74rem; margin: 0 auto; padding: clamp(20px, 4vw, 44px); }
