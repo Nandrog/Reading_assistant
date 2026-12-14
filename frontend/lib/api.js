@@ -1,5 +1,6 @@
 // Talking to the Python server, with offline fall-backs.
 import * as store from "./store";
+import { createClient } from "./supabase/client";
 
 export class Offline extends Error {
   constructor() {
@@ -10,9 +11,15 @@ export class Offline extends Error {
 export async function request(path, { method = "GET", json, form } = {}) {
   let response;
   try {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    const headers = {
+      ...(json ? { "Content-Type": "application/json" } : {}),
+      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+    };
     response = await fetch(`/api${path}`, {
       method,
-      headers: json ? { "Content-Type": "application/json" } : undefined,
+      headers,
       body: json ? JSON.stringify(json) : form,
     });
   } catch {

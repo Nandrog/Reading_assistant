@@ -210,7 +210,7 @@ The frontend uses Supabase Auth and Prisma/PostgreSQL for accounts, shared books
 chat, comments and assigned summary tasks.
 
 1. Create a Supabase project and enable Email authentication.
-2. Copy `frontend/.env.local.example` to `frontend/.env.local`.
+2. Add the Supabase values to the repository-root `.env`.
 3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from Supabase.
 4. Set `DATABASE_URL` to the Supabase pooled connection string and `DIRECT_URL` to the
    direct connection string. Both contain the database password; keep them secret.

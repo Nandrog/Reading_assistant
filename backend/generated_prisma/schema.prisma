@@ -1,0 +1,327 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+generator python {
+  provider  = "prisma-client-py"
+  interface = "asyncio"
+  output    = "../../backend/generated_prisma"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum BookRole {
+  owner
+  editor
+  reader
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  done
+}
+
+model User {
+  id          String   @id @db.Uuid
+  email       String   @unique
+  displayName String?
+  avatarUrl   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  memberships   BookMember[]
+  ownedBooks    Book[]            @relation("BookOwner")
+  comments      Comment[]
+  messagesSent  Message[]         @relation("SentMessages")
+  assignedTasks SummaryTask[]     @relation("AssignedTasks")
+  summaries     Summary[]
+  settings      UserSetting[]
+  progress      ReadingProgress[]
+  struggles     Struggle[]
+  studyMessages StudyMessage[]
+  goals         ReadingGoal[]
+  paceRecords   Pace[]
+}
+
+model Book {
+  id           String   @id @default(cuid())
+  title        String
+  description  String?
+  pdfUrl       String?
+  coverUrl     String?
+  source       String?
+  file         String?
+  libraryOrder Int      @default(0)
+  engine       String   @default("fast")
+  mode         String   @default("full")
+  ownerId      String   @db.Uuid
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  owner         User              @relation("BookOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members       BookMember[]
+  tasks         SummaryTask[]
+  summaries     Summary[]
+  comments      Comment[]
+  messages      Message[]
+  chapters      Chapter[]
+  goals         ReadingGoal[]
+  progress      ReadingProgress[]
+  struggles     Struggle[]
+  studyMessages StudyMessage[]
+}
+
+model BookMember {
+  bookId    String
+  userId    String   @db.Uuid
+  role      BookRole @default(reader)
+  createdAt DateTime @default(now())
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([bookId, userId])
+}
+
+model SummaryTask {
+  id           String     @id @default(cuid())
+  bookId       String
+  title        String
+  sectionLabel String?
+  status       TaskStatus @default(todo)
+  assigneeId   String?    @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  book      Book      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  assignee  User?     @relation("AssignedTasks", fields: [assigneeId], references: [id], onDelete: SetNull)
+  summaries Summary[]
+}
+
+model Summary {
+  id        String   @id @default(cuid())
+  bookId    String
+  taskId    String?  @unique
+  authorId  String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  book   Book         @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  task   SummaryTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  author User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  bookId    String
+  authorId  String   @db.Uuid
+  sectionId String?
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  book   Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  bookId    String
+  senderId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  book   Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  sender User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+model Chapter {
+  id        Int      @id @default(autoincrement())
+  bookId    String
+  position  Int
+  title     String
+  createdAt DateTime @default(now())
+
+  book          Book              @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  sections      Section[]
+  summaries     ChapterSummary[]
+  progress      ReadingProgress[]
+  studyMessages StudyMessage[]
+
+  @@unique([bookId, position])
+}
+
+model Section {
+  id           Int      @id @default(autoincrement())
+  chapterId    Int
+  position     Int
+  title        String
+  startPage    Int
+  startHeading String
+  endPage      Int
+  endHeading   String
+  part         Int
+  parts        Int
+  blocks       Json?
+  summary      String?
+  createdAt    DateTime @default(now())
+
+  chapter       Chapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  sentences     Sentence[]
+  figures       Figure[]
+  explanations  Explanation[]
+  sectionSizes  SectionSize[]
+  progress      ReadingProgress[]
+  studyMessages StudyMessage[]
+  struggles     Struggle[]
+
+  @@unique([chapterId, position])
+}
+
+model Sentence {
+  sectionId Int
+  idx       Int
+  paragraph Int
+  text      String
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@id([sectionId, idx])
+}
+
+model Figure {
+  id          Int     @id @default(autoincrement())
+  sectionId   Int
+  label       String
+  imagePath   String
+  caption     String  @default("")
+  description String?
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+}
+
+model Explanation {
+  sectionId Int
+  depth     String
+  text      String
+  sentences Json
+  createdAt DateTime @default(now())
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@id([sectionId, depth])
+}
+
+model ChapterSummary {
+  chapterId Int      @id
+  text      String
+  sentences Json
+  createdAt DateTime @default(now())
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+}
+
+model AudioClip {
+  hash      String   @id
+  text      String
+  voice     String
+  path      String?
+  createdAt DateTime @default(now())
+}
+
+model ReadingProgress {
+  userId    String @db.Uuid
+  bookId    String
+  chapterId Int
+  sectionId Int
+  sentence  Int
+  phase     String
+  updatedAt Float
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book    Book    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, bookId])
+}
+
+model UserSetting {
+  userId String @db.Uuid
+  key    String
+  value  Json
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+}
+
+model ReadingGoal {
+  bookId       String
+  userId       String @db.Uuid
+  chapters     Float
+  started      String
+  firstChapter Int
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, bookId])
+}
+
+model SectionSize {
+  sectionId Int @id
+  words     Int
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+}
+
+model Pace {
+  id        Int    @id @default(autoincrement())
+  userId    String @db.Uuid
+  kind      String
+  seconds   Float
+  covered   Float
+  createdAt Float
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Struggle {
+  id        Int     @id @default(autoincrement())
+  userId    String  @db.Uuid
+  bookId    String
+  chapterId Int?
+  sectionId Int?
+  kind      String
+  detail    String
+  createdAt Float
+  pending   Boolean @default(false)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book    Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  section Section? @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+}
+
+model StudyMessage {
+  id        Int    @id @default(autoincrement())
+  userId    String @db.Uuid
+  type      String
+  bookId    String
+  chapterId Int?
+  sectionId Int?
+  role      String
+  text      String
+  createdAt Float
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book    Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  section Section? @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+}

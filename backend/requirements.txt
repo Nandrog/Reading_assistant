@@ -9,3 +9,5 @@ soundfile
 sounddevice
 numpy
 pytest
+prisma
+psycopg[binary]

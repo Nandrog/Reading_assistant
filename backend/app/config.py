@@ -18,6 +18,8 @@ def _get(name: str, default: str) -> str:
 
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+SUPABASE_URL = _get("NEXT_PUBLIC_SUPABASE_URL", _get("SUPABASE_URL", ""))
+SUPABASE_ANON_KEY = _get("NEXT_PUBLIC_SUPABASE_ANON_KEY", _get("SUPABASE_ANON_KEY", ""))
 GROQ_BASE_URL = _get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 LLM_MODEL = _get("LLM_MODEL", "openai/gpt-oss-120b")
 LLM_REASONING_EFFORT = _get("LLM_REASONING_EFFORT", "medium")

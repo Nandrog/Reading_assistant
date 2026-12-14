@@ -1,5 +1,13 @@
 import withSerwistInit from "@serwist/next";
 import { randomUUID } from "node:crypto";
+import nextEnv from "@next/env";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Local development and builds use the repository-root .env for both the
+// frontend and backend. Vercel/Render environment variables still override it.
+const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+nextEnv.loadEnvConfig(projectRoot, process.env.NODE_ENV !== "production");
 
 const revision = randomUUID(); // new on every build, so phones pick up new versions
 

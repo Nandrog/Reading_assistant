@@ -12,7 +12,7 @@
     "prisma:deploy": "prisma migrate deploy"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.0",
+    "@prisma/client": "^5.17.0",
     "@serwist/next": "9.6.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
@@ -23,6 +23,6 @@
     "serwist": "9.6.0"
   },
   "devDependencies": {
-    "prisma": "^6.19.0"
+    "prisma": "^5.17.0"
   }
 }

@@ -7,8 +7,24 @@ import json
 import sqlite3
 import time
 from contextlib import contextmanager
+import os
+from contextvars import ContextVar
 
 from . import config
+
+_current_user_id: ContextVar[str | None] = ContextVar("current_user_id", default=None)
+
+
+def set_user_id(user_id):
+    return _current_user_id.set(user_id)
+
+
+def reset_user_id(token):
+    _current_user_id.reset(token)
+
+
+def current_user_id():
+    return _current_user_id.get()
 
 # AUTOINCREMENT: an id is never reused, so a phone cannot mix up a removed book with a new one.
 SCHEMA = """
@@ -77,8 +93,67 @@ def db_path():
     return config.DATA_DIR / "reading_bot.db"
 
 
+def _postgres():
+    return bool(os.getenv("DATABASE_URL"))
+
+
+def _postgres_sql(sql):
+    sql = sql.replace("?", "%s")
+    replacements = {
+        " FROM book": ' FROM "Book"',
+        " JOIN book": ' JOIN "Book"',
+        " UPDATE book": ' UPDATE "Book"',
+        " INTO book": ' INTO "Book"',
+        " FROM chapter": ' FROM "Chapter"',
+        " JOIN chapter": ' JOIN "Chapter"',
+        " FROM section": ' FROM "Section"',
+        " JOIN section": ' JOIN "Section"',
+        " FROM sentence": ' FROM "Sentence"',
+        " FROM figure": ' FROM "Figure"',
+        " FROM explanation": ' FROM "Explanation"',
+        " FROM audio_clip": ' FROM "AudioClip"',
+        " FROM progress": ' FROM "ReadingProgress"',
+        " FROM message": ' FROM "StudyMessage"',
+        " FROM struggle": ' FROM "Struggle"',
+        " FROM chapter_summary": ' FROM "ChapterSummary"',
+        " FROM goal": ' FROM "ReadingGoal"',
+        " FROM section_size": ' FROM "SectionSize"',
+        " FROM pace": ' FROM "Pace"',
+        " FROM setting": ' FROM "UserSetting"',
+    }
+    for old, new in replacements.items():
+        sql = sql.replace(old, new)
+    columns = {
+        "book_id": "bookId", "chapter_id": "chapterId", "section_id": "sectionId",
+        "library_order": "libraryOrder", "start_page": "startPage",
+        "start_heading": "startHeading", "end_page": "endPage",
+        "end_heading": "endHeading", "image_path": "imagePath",
+        "first_chapter": "firstChapter", "created": "createdAt",
+        "updated": "updatedAt",
+    }
+    for old, new in columns.items():
+        sql = sql.replace(old, new)
+    return sql
+
+
 @contextmanager
 def connect():
+    if _postgres():
+        try:
+            import psycopg
+            from psycopg.rows import dict_row
+        except ImportError as error:
+            raise RuntimeError("Install the psycopg dependency to use DATABASE_URL.") from error
+        conn = psycopg.connect(os.getenv("DATABASE_URL"), row_factory=dict_row)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path(), timeout=30)
     conn.row_factory = sqlite3.Row
@@ -91,23 +166,44 @@ def connect():
 
 
 def init():
+    if _postgres():
+        return
     with connect() as c:
         c.execute("PRAGMA journal_mode = WAL")  # lets reads continue while a worker writes
         c.executescript(SCHEMA)
 
 
 def one(sql, *args):
+    if _postgres():
+        with connect() as c:
+            row = c.execute(_postgres_sql(sql), args).fetchone()
+        return dict(row) if row else None
     with connect() as c:
         row = c.execute(sql, args).fetchone()
     return dict(row) if row else None
 
 
 def all_(sql, *args):
+    if _postgres():
+        with connect() as c:
+            return [dict(row) for row in c.execute(_postgres_sql(sql), args).fetchall()]
     with connect() as c:
         return [dict(r) for r in c.execute(sql, args).fetchall()]
 
 
 def run(sql, *args):
+    if _postgres():
+        sql = _postgres_sql(sql)
+        if "INSERT OR REPLACE INTO" in sql:
+            sql = sql.replace("INSERT OR REPLACE INTO", "INSERT INTO")
+            if "RETURNING" not in sql:
+                sql = sql.rstrip(";") + " ON CONFLICT DO NOTHING"
+        with connect() as c:
+            cursor = c.execute(sql, args)
+            if cursor.description:
+                row = cursor.fetchone()
+                return row["id"] if row and "id" in row else None
+            return cursor.rowcount
     with connect() as c:
         return c.execute(sql, args).lastrowid
 

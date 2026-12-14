@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Literal
+import httpx
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -25,6 +26,32 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Textbook Reading Assistant", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def supabase_user_context(request: Request, call_next):
+    token = request.headers.get("authorization", "")
+    context_token = None
+    if token.startswith("Bearer ") and config.SUPABASE_URL and config.SUPABASE_ANON_KEY:
+        try:
+            response = httpx.get(
+                f"{config.SUPABASE_URL.rstrip('/')}/auth/v1/user",
+                headers={
+                    "Authorization": token,
+                    "apikey": config.SUPABASE_ANON_KEY,
+                },
+                timeout=10,
+            )
+            if response.status_code == 200:
+                user_id = response.json().get("id")
+                context_token = db.set_user_id(user_id)
+        except httpx.HTTPError:
+            pass
+    try:
+        return await call_next(request)
+    finally:
+        if context_token is not None:
+            db.reset_user_id(context_token)
 
 
 @app.get("/api/health")
