@@ -2,7 +2,7 @@ services:
   - type: web
     name: reading-assistant-api
     runtime: python
-    plan: starter
+    plan: free
     buildCommand: >
       python -m pip install --upgrade pip &&
       python -m pip install -r backend/requirements.txt &&
