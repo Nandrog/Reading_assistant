@@ -1,6 +1,26 @@
 from app.speech import audio
 
 
+def test_voice_gender_changes_the_audio_cache_key(monkeypatch):
+    class NamedVoice:
+        def __init__(self, name):
+            self.name = name
+
+    created = []
+
+    def make_voice(name=None):
+        voice = NamedVoice(f"kokoro:{name}")
+        created.append(name)
+        return voice
+
+    monkeypatch.setattr(audio, "make_voice", make_voice)
+    monkeypatch.setattr(audio, "_voice", make_voice("af_heart"))
+    female_hash = audio.clip_hash("The same sentence.")
+    audio.set_voice_gender("male")
+    male_hash = audio.clip_hash("The same sentence.")
+
+    assert male_hash != female_hash
+    assert created[-1] == "am_michael"
 def test_no_wait_when_everything_is_ready():
     assert audio.seconds_to_wait([5, 5, 5], [True] * 3, 1.5, 1.0) == 0
 

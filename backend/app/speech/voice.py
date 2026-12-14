@@ -37,7 +37,7 @@ class KokoroVoice(Voice):
         return self._engine.create(text, voice=self.voice, speed=1.0, lang=language)
 
 
-def make_voice() -> Voice:
+def make_voice(voice=None) -> Voice:
     if config.TTS_ENGINE == "kokoro":
-        return KokoroVoice()
+        return KokoroVoice(voice)
     raise ValueError(f"Unknown TTS_ENGINE: {config.TTS_ENGINE}")

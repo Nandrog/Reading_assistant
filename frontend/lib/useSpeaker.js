@@ -148,6 +148,10 @@ export function useSpeaker() {
       setPreparing(null);
       job.current = null;
       element().pause();
+      for (const [url, made] of loaded.current) {
+        made.then((objectUrl) => objectUrl && URL.revokeObjectURL(objectUrl));
+      }
+      loaded.current.clear();
       setPlaying(false);
     },
     jump(index) {

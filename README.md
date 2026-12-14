@@ -182,6 +182,31 @@ reconnect and appear on the library screen. Conversations are skipped while offl
 
 Progress syncs between devices; the most recent change wins.
 
+## Render and Vercel deployment
+
+The repository includes a Render Blueprint at `render.yaml` and sends browser API
+requests through the Next.js frontend on Vercel.
+
+1. In Render, create a new Blueprint and select this repository. Set `GROQ_API_KEY` to
+   a newly created Groq key when prompted. Do not use the key from a local `.env` file.
+2. Keep the 10 GB `/var/data` disk. It stores the SQLite database, uploaded PDFs, page
+   images and generated audio. Render disk storage is persistent, unlike the app image
+   filesystem.
+3. Deploy the API and record its HTTPS URL, for example
+   `https://reading-assistant-api.onrender.com`.
+4. In Vercel, import the same repository and set the project root directory to
+   `frontend`. Set `BACKEND_URL` to the Render URL.
+5. Deploy the frontend. API requests such as `/api/library` are proxied to the Render
+   backend through `next.config.mjs`.
+
+The PDF parser is set to `fast` by default in the blueprint. The optional `marker`
+parser also requires installing `backend/requirements-marker.txt`, native dependencies,
+and enough Render memory. The Kokoro model files are downloaded during Render builds.
+
+This app has no login. Before making the Vercel URL public, add authentication or keep
+the deployment private. Vercel platform limits also apply to upload sizes and serverless
+execution time; a public textbook upload may need a larger Vercel plan or direct storage.
+
 ## Tests
 
 ```powershell

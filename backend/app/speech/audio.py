@@ -28,10 +28,24 @@ _guard = threading.Lock()
 _worker = None
 
 
+VOICE_NAMES = {
+    "female": "af_heart",
+    "male": "am_michael",
+}
+
+
+def set_voice_gender(gender):
+    global _voice
+    if gender not in VOICE_NAMES:
+        raise ValueError("Voice gender must be male or female.")
+    _voice = make_voice(VOICE_NAMES[gender])
+
+
 def voice():
     global _voice
     if _voice is None:
-        _voice = make_voice()
+        gender = db.get_settings().get("voice_gender", "female")
+        _voice = make_voice(VOICE_NAMES.get(gender, "af_heart"))
     return _voice
 
 

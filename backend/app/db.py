@@ -64,7 +64,13 @@ CREATE TABLE IF NOT EXISTS pace (   -- how long you really took; covered = lengt
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL, seconds REAL NOT NULL, covered REAL NOT NULL, created REAL NOT NULL);
 """
 
-DEFAULT_SETTINGS = {"reading_speed": 1.0, "explaining_speed": 1.0, "depth": "deep", "current_book": None}
+DEFAULT_SETTINGS = {
+    "reading_speed": 1.0,
+    "explaining_speed": 1.0,
+    "depth": "deep",
+    "voice_gender": "female",
+    "current_book": None,
+}
 
 
 def db_path():

@@ -11,7 +11,7 @@ const withSerwist = withSerwistInit({
   additionalPrecacheEntries: ["/", "/book", "/study"].map((url) => ({ url, revision })),
 });
 
-const backend = process.env.BACKEND_URL || "http://127.0.0.1:8000";
+const backend = (process.env.BACKEND_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 export default withSerwist({
   // Pass /api straight to the Python server. No logic lives in Next.js, and the

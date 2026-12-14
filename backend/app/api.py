@@ -27,6 +27,11 @@ async def lifespan(_app):
 app = FastAPI(title="Textbook Reading Assistant", lifespan=lifespan)
 
 
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
 @app.exception_handler(groq_client.RateLimited)
 def _rate_limited(_request: Request, error: groq_client.RateLimited):
     return JSONResponse({"detail": str(error)}, 429, {"retry-after": str(int(error.seconds))})
@@ -380,6 +385,7 @@ class SettingsBody(BaseModel):
     reading_speed: float | None = None
     explaining_speed: float | None = None
     depth: str | None = None
+    voice_gender: Literal["male", "female"] | None = None
 
 
 @app.put("/api/settings")
@@ -391,4 +397,6 @@ def put_settings(body: SettingsBody):
     if changes.get("depth") not in (None, "quick", "normal", "deep"):
         raise HTTPException(400, "Depth must be quick, normal or deep.")
     db.set_settings(changes)
+    if "voice_gender" in changes:
+        audio.set_voice_gender(changes["voice_gender"])
     return db.get_settings()

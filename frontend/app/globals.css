@@ -114,6 +114,8 @@ button.link { background: none; border: 0; padding: 4px 0; color: var(--accent);
 .pair button { font-size: 0.9rem; }
 .speed { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; font-size: 0.9rem; }
 .speed input { grid-column: 1 / -1; width: 100%; padding: 0; }
+.voice-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 8px 0; font-size: 0.9rem; }
 .options .modes { margin-bottom: 8px; }
 
 /* the book on the whole screen */

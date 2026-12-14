@@ -73,6 +73,9 @@ def test_full_study_flow(client):
                                                       "phase": "READING", "updated": time.time()})
     assert saved.json()["progress"]["sentence"] == 3
     assert client.put("/api/settings", json={"reading_speed": 9}).json()["reading_speed"] == 2.0
+    settings = client.put("/api/settings", json={"voice_gender": "male"}).json()
+    assert settings["voice_gender"] == "male"
+    assert client.put("/api/settings", json={"voice_gender": "other"}).status_code == 422
     assert client.post("/api/transcribe", files={"file": ("q.webm", b"abc")}).json()["text"] == "what is a byte"
 
 

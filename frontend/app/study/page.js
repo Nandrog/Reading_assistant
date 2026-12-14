@@ -297,10 +297,16 @@ export default function Study() {
   const talking = position && TALK_KINDS[position.phase];
 
   function updateSettings(changes) {
+    const oldGender = settingsRef.current.voice_gender || "female";
     const next = { ...settingsRef.current, ...changes };
     settingsRef.current = next;
     setSettings(next);
-    saveSettings(changes).catch((e) => setError(e.message));
+    saveSettings(changes).then(async () => {
+      if (changes.voice_gender && changes.voice_gender !== oldGender) {
+        await Promise.all([store.clear("sections"), store.clear("audio")]);
+        if (positionRef.current) enter(positionRef.current);
+      }
+    }).catch((e) => setError(e.message));
   }
 
   function adjustSpeed(step) {
@@ -569,6 +575,20 @@ export default function Study() {
           <input type="range" min="0.5" max="2" step="0.05" value={settings[speedKey]}
             onChange={(e) => updateSettings({ [speedKey]: Number(e.target.value) })} />
         </label>
+
+        <div className="voice-toggle" role="group" aria-label="Voice gender">
+          <span>Voice</span>
+          <div className="modes">
+            <button type="button"
+              className={(settings.voice_gender || "female") === "female" ? "primary" : ""}
+              aria-pressed={(settings.voice_gender || "female") === "female"}
+              onClick={() => updateSettings({ voice_gender: "female" })}>Female</button>
+            <button type="button"
+              className={settings.voice_gender === "male" ? "primary" : ""}
+              aria-pressed={settings.voice_gender === "male"}
+              onClick={() => updateSettings({ voice_gender: "male" })}>Male</button>
+          </div>
+        </div>
 
         <details className="options">
           <summary>Options <span className="muted">· {MODES[mode]}</span></summary>
