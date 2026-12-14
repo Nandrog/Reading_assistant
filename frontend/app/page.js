@@ -91,6 +91,9 @@ export default function Library() {
   return (
     <main>
       <h1>My library</h1>
+      <nav className="row">
+        <a className="button" href="/collaboration">Shared books and discussions</a>
+      </nav>
       {library?.offline && <p className="status">Offline: showing the saved library.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {busy && <p className="status" role="status">{busy}</p>}

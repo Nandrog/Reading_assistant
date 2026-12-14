@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum BookRole {
+  owner
+  editor
+  reader
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  done
+}
+
+model User {
+  id          String       @id @db.Uuid
+  email       String       @unique
+  displayName String?
+  avatarUrl   String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  memberships BookMember[]
+  ownedBooks  Book[]         @relation("BookOwner")
+  comments    Comment[]
+  messagesSent Message[]     @relation("SentMessages")
+  assignedTasks SummaryTask[] @relation("AssignedTasks")
+  summaries   Summary[]
+}
+
+model Book {
+  id          String       @id @default(cuid())
+  title       String
+  description String?
+  pdfUrl      String?
+  coverUrl    String?
+  ownerId     String       @db.Uuid
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  owner       User         @relation("BookOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members     BookMember[]
+  tasks       SummaryTask[]
+  summaries   Summary[]
+  comments    Comment[]
+  messages    Message[]
+}
+
+model BookMember {
+  bookId    String
+  userId    String   @db.Uuid
+  role      BookRole @default(reader)
+  createdAt DateTime @default(now())
+
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([bookId, userId])
+}
+
+model SummaryTask {
+  id          String     @id @default(cuid())
+  bookId      String
+  title       String
+  sectionLabel String?
+  status      TaskStatus @default(todo)
+  assigneeId  String?    @db.Uuid
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  book        Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  assignee    User?      @relation("AssignedTasks", fields: [assigneeId], references: [id], onDelete: SetNull)
+  summaries   Summary[]
+}
+
+model Summary {
+  id        String   @id @default(cuid())
+  bookId    String
+  taskId    String?  @unique
+  authorId  String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  book      Book         @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  task      SummaryTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  author    User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  bookId    String
+  authorId  String   @db.Uuid
+  sectionId String?
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  bookId    String
+  senderId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  sender    User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+}

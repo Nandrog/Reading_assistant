@@ -204,9 +204,29 @@ The PDF parser is set to `fast` by default in the blueprint. The optional `marke
 parser also requires installing `backend/requirements-marker.txt`, native dependencies,
 and enough Render memory. The Kokoro model files are downloaded during Render builds.
 
-This app has no login. Before making the Vercel URL public, add authentication or keep
-the deployment private. Vercel platform limits also apply to upload sizes and serverless
-execution time; a public textbook upload may need a larger Vercel plan or direct storage.
+## Supabase authentication and collaboration
+
+The frontend uses Supabase Auth and Prisma/PostgreSQL for accounts, shared books, roles,
+chat, comments and assigned summary tasks.
+
+1. Create a Supabase project and enable Email authentication.
+2. Copy `frontend/.env.local.example` to `frontend/.env.local`.
+3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from Supabase.
+4. Set `DATABASE_URL` to the Supabase pooled connection string and `DIRECT_URL` to the
+   direct connection string. Both contain the database password; keep them secret.
+5. Apply the migration from `frontend/prisma/migrations/20261214170000_collaboration/migration.sql`
+   using the Supabase SQL editor.
+6. In Supabase, enable Realtime for `Message`, `Comment`, `SummaryTask` and `Summary`.
+7. Run `npm run prisma:generate` and `npm run prisma:migrate` for local development.
+
+Set the same Supabase and database variables in Vercel. Set `BACKEND_URL` to the Render
+service URL. The existing backend is still SQLite-backed until the library endpoints are
+migrated to PostgreSQL; collaboration metadata, accounts and discussions already use
+Prisma/PostgreSQL.
+
+The collaboration routes require Supabase authentication. Vercel platform limits still
+apply to uploads and serverless execution time; a public textbook upload may need direct
+storage or a larger Vercel plan.
 
 ## Tests
 
