@@ -189,9 +189,10 @@ requests through the Next.js frontend on Vercel.
 
 1. In Render, create a new Blueprint and select this repository. Set `GROQ_API_KEY` to
    a newly created Groq key when prompted. Do not use the key from a local `.env` file.
-2. Keep the 10 GB `/var/data` disk. It stores the SQLite database, uploaded PDFs, page
-   images and generated audio. Render disk storage is persistent, unlike the app image
-   filesystem.
+2. This blueprint uses Render's free web-service plan. The service sleeps after inactivity,
+   and its filesystem is ephemeral: the SQLite database, uploaded PDFs, page images and
+   generated audio can be removed when the service restarts or redeploys. Add persistent
+   disk storage or external object/database storage before relying on saved user data.
 3. Deploy the API and record its HTTPS URL, for example
    `https://reading-assistant-api.onrender.com`.
 4. In Vercel, import the same repository and set the project root directory to

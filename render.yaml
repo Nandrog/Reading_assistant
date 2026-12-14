@@ -19,7 +19,7 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: DATA_DIR
-        value: /var/data
+        value: data
       - key: KOKORO_MODEL_PATH
         value: /opt/render/project/src/models/kokoro-v1.0.int8.onnx
       - key: KOKORO_VOICES_PATH
@@ -28,7 +28,3 @@ services:
         value: kokoro
       - key: PDF_ENGINE
         value: fast
-    disk:
-      name: reading-assistant-data
-      mountPath: /var/data
-      sizeGB: 10
