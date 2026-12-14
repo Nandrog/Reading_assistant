@@ -2,12 +2,6 @@ generator client {
   provider = "prisma-client-js"
 }
 
-generator python {
-  provider = "prisma-client-py"
-  interface = "asyncio"
-  output = "../../backend/generated_prisma"
-}
-
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
