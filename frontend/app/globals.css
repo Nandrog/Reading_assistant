@@ -270,7 +270,7 @@ button.link { background: none; border: 0; padding: 4px 0; color: var(--accent);
 .summary-fields label, .ai-summary label, .saved-summary-input, .profile-form label { display: grid; gap: 7px;
   font-size: .88rem; font-weight: 750; }
 .summary-location { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.summary-fields input, .ai-summary textarea, .saved-summary-input textarea {
+.summary-fields input, .summary-fields select, .ai-summary textarea, .saved-summary-input textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 11px; background: var(--bg);
   padding: 11px 12px; color: var(--ink); }
 .ai-summary { display: grid; gap: 10px; }

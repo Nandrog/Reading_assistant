@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { readJson } from "@/lib/readJson";
+import { loadLibrary } from "@/lib/api";
 
 export default function SummariesPage() {
   const [summaries, setSummaries] = useState([]);
@@ -14,6 +15,7 @@ export default function SummariesPage() {
   const [content, setContent] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [libraryBooks, setLibraryBooks] = useState([]);
 
   async function api(path, options) {
     const response = await fetch(path, {
@@ -21,7 +23,6 @@ export default function SummariesPage() {
       headers: options?.body ? { "Content-Type": "application/json" } : undefined,
     });
     const data = await readJson(response);
-    if (!data) throw new Error("The server returned an unexpected response. Please try again.");
     if (!response.ok) throw new Error(data.detail || "Request failed.");
     return data;
   }
@@ -37,6 +38,11 @@ export default function SummariesPage() {
   }
 
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    loadLibrary()
+      .then((library) => setLibraryBooks(library.books || []))
+      .catch(() => setLibraryBooks([]));
+  }, []);
 
   async function generate(event) {
     event.preventDefault();
@@ -108,8 +114,15 @@ export default function SummariesPage() {
           <div className="summary-fields">
             <label><span>Summary title</span><input value={title} onChange={(event) => setTitle(event.target.value)}
               placeholder="What did you learn?" /></label>
-            <label><span>Book</span><input value={bookTitle} onChange={(event) => setBookTitle(event.target.value)}
-              placeholder="Book title" /></label>
+            <label><span>Book</span>
+              <select value={bookTitle} onChange={(event) => setBookTitle(event.target.value)} required>
+                <option value="">Choose a book</option>
+                {libraryBooks.map((book) => (
+                  <option key={book.id} value={book.title}>{book.title}</option>
+                ))}
+                <option value="Other">Other / not in my library</option>
+              </select>
+            </label>
             <div className="summary-location">
               <label><span>Chapter</span><input value={chapter} onChange={(event) => setChapter(event.target.value)}
                 placeholder="Chapter" /></label>

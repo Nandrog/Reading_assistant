@@ -33,10 +33,6 @@ export default function ProfilePage() {
       body: JSON.stringify({ displayName, avatarUrl }),
     });
     const data = await readJson(response);
-    if (!data) {
-      setStatus("The server returned an unexpected response. Please try again.");
-      return;
-    }
     if (response.ok) {
       setProfile(data.profile);
       setStatus("Profile saved.");

@@ -1,23 +1,28 @@
 import { NextResponse } from "next/server";
 import { authenticatedUser, ensureProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { jsonBody, prismaError } from "@/lib/apiError";
 
 export async function GET() {
-  const user = await authenticatedUser();
-  if (!user) return NextResponse.json({ detail: "Sign in required." }, { status: 401 });
-  await ensureProfile(user);
-  const summaries = await prisma.personalSummary.findMany({
-    where: { authorId: user.id },
-    orderBy: { updatedAt: "desc" },
-  });
-  return NextResponse.json({ summaries });
+  try {
+    const user = await authenticatedUser();
+    if (!user) return NextResponse.json({ detail: "Sign in required." }, { status: 401 });
+    await ensureProfile(user);
+    const summaries = await prisma.personalSummary.findMany({
+      where: { authorId: user.id },
+      orderBy: { updatedAt: "desc" },
+    });
+    return NextResponse.json({ summaries });
+  } catch (error) {
+    return NextResponse.json({ detail: prismaError(error) }, { status: 503 });
+  }
 }
 
 export async function POST(request) {
   const user = await authenticatedUser();
   if (!user) return NextResponse.json({ detail: "Sign in required." }, { status: 401 });
   await ensureProfile(user);
-  const body = await request.json();
+  const body = await jsonBody(request);
   const title = (body.title || "").trim();
   const content = (body.content || "").trim();
   if (!title || !content) {

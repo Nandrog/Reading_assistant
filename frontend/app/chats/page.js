@@ -18,7 +18,6 @@ export default function ChatsPage() {
       headers: options?.body ? { "Content-Type": "application/json" } : undefined,
     });
     const data = await readJson(response);
-    if (!data) throw new Error("The server returned an unexpected response. Please try again.");
     if (!response.ok) throw new Error(data.detail || "Request failed.");
     return data;
   }
