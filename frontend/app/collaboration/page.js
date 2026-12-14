@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import AppShell from "@/components/AppShell";
+import { readJson } from "@/lib/readJson";
 
 export default function CollaborationPage() {
   const [books, setBooks] = useState([]);
@@ -23,7 +25,8 @@ export default function CollaborationPage() {
       ...options,
       headers: options?.body ? { "Content-Type": "application/json" } : undefined,
     });
-    const data = await response.json();
+    const data = await readJson(response);
+    if (!data) throw new Error("The server returned an unexpected response. Please try again.");
     if (!response.ok) throw new Error(data.detail || "Request failed.");
     return data;
   }
@@ -146,15 +149,33 @@ export default function CollaborationPage() {
     } catch (caught) {
       setError(caught.message);
     }
+
+    async function exportDiscussion() {
+      try {
+        await api(`/api/collaboration/books/${selectedId}/export-discussion`, {
+          method: "POST",
+          body: JSON.stringify({ title: `${book.title} discussion summary` }),
+        });
+        setError("");
+        setComment("");
+        window.alert("Discussion saved to the book summary.");
+      } catch (caught) {
+        setError(caught.message);
+      }
+    }
   }
 
   return (
-    <main>
+    <AppShell active="discussions">
+    <main className="content-page">
       <h1>Collaborate</h1>
       {error && <p className="error" role="alert">{error}</p>}
       <nav className="row">
         <a className="button" href="/">Library</a>
         <form action="/auth/signout" method="POST"><button>Sign out</button></form>
+        {book && <button type="button" className="primary" onClick={exportDiscussion}>
+          Store discussion as summary
+        </button>}
       </nav>
 
       <form onSubmit={createBook} className="row">
@@ -245,5 +266,6 @@ export default function CollaborationPage() {
         </>
       )}
     </main>
+    </AppShell>
   );
 }

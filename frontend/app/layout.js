@@ -1,8 +1,8 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Reading Tutor",
-  description: "Reads and explains your textbooks",
+  title: "Read It",
+  description: "A shared reading and study experience",
   appleWebApp: { capable: true, title: "Reading Tutor" },
   icons: { icon: "/icon-192.png", apple: "/icon-192.png" },
 };

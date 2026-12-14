@@ -4,27 +4,37 @@ import { createClient } from "./supabase/client";
 
 export class Offline extends Error {
   constructor() {
-    super("You are offline, or the server cannot be reached.");
+    super("The reading server is waking up or temporarily unavailable. Please try again in a moment.");
   }
 }
 
 export async function request(path, { method = "GET", json, form } = {}) {
   let response;
-  try {
-    const supabase = createClient();
-    const { data: { session } } = await supabase.auth.getSession();
-    const headers = {
-      ...(json ? { "Content-Type": "application/json" } : {}),
-      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-    };
-    response = await fetch(`/api${path}`, {
-      method,
-      headers,
-      body: json ? JSON.stringify(json) : form,
-    });
-  } catch {
-    throw new Offline();
+  let networkError = false;
+  const supabase = createClient();
+  const { data: { session } } = await supabase.auth.getSession();
+  const headers = {
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+  };
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(`/api${path}`, {
+        method,
+        headers,
+        body: json ? JSON.stringify(json) : form,
+      });
+      networkError = false;
+      if (response.ok || ![502, 503, 504].includes(response.status) || attempt === 2) break;
+    } catch {
+      networkError = true;
+      if (attempt === 2) throw new Offline();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
   }
+  if (networkError && !response) throw new Offline();
+  if (response && [502, 503, 504].includes(response.status)) throw new Offline();
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
   if (!data) throw new Offline(); // the web app answers, but the Python server does not

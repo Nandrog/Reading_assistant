@@ -20,6 +20,12 @@ enum TaskStatus {
   done
 }
 
+enum ChatRequestStatus {
+  pending
+  accepted
+  declined
+}
+
 model User {
   id          String       @id @db.Uuid
   email       String       @unique
@@ -40,6 +46,11 @@ model User {
   studyMessages StudyMessage[]
   goals       ReadingGoal[]
   paceRecords Pace[]
+  personalSummaries PersonalSummary[]
+  sentChatRequests ChatRequest[] @relation("SentChatRequests")
+  receivedChatRequests ChatRequest[] @relation("ReceivedChatRequests")
+  chatParticipants ChatParticipant[]
+  directMessages DirectMessage[]
 }
 
 model Book {
@@ -102,6 +113,8 @@ model Summary {
   bookId    String
   taskId    String?  @unique
   authorId  String   @db.Uuid
+  title     String   @default("Summary")
+  source    String   @default("discussion")
   content   String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -109,6 +122,64 @@ model Summary {
   book      Book         @relation(fields: [bookId], references: [id], onDelete: Cascade)
   task      SummaryTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
   author    User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model PersonalSummary {
+  id        String   @id @default(cuid())
+  authorId  String   @db.Uuid
+  bookTitle String
+  chapter   String?
+  section   String?
+  title     String
+  content   String
+  source    String   @default("manual")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model ChatRequest {
+  id        String            @id @default(cuid())
+  senderId  String            @db.Uuid
+  receiverId String           @db.Uuid
+  status    ChatRequestStatus @default(pending)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  sender    User              @relation("SentChatRequests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver  User              @relation("ReceivedChatRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+}
+
+model ChatThread {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  participants ChatParticipant[]
+  messages DirectMessage[]
+}
+
+model ChatParticipant {
+  threadId String
+  userId   String @db.Uuid
+
+  thread   ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([threadId, userId])
+}
+
+model DirectMessage {
+  id        String   @id @default(cuid())
+  threadId  String
+  senderId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  thread    ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender    User       @relation(fields: [senderId], references: [id], onDelete: Cascade)
 }
 
 model Comment {

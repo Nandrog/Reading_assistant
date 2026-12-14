@@ -8,5 +8,5 @@ export async function GET(request) {
     const supabase = await createClient();
     await supabase.auth.exchangeCodeForSession(code);
   }
-  return NextResponse.redirect(new URL("/", requestUrl.origin));
+  return NextResponse.redirect(new URL("/auth?confirmed=1", requestUrl.origin));
 }

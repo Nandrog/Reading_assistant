@@ -4,6 +4,7 @@ import { flushQueue, loadEstimate, loadLibrary, request } from "@/lib/api";
 import { goalPlan, inCalendar, inWords, overview } from "@/lib/estimate";
 import * as store from "@/lib/store";
 import { useSpeaker } from "@/lib/useSpeaker";
+import AppShell from "@/components/AppShell";
 
 export default function Library() {
   const [library, setLibrary] = useState(null);
@@ -89,7 +90,8 @@ export default function Library() {
 
   const books = library?.books || [];
   return (
-    <main>
+    <AppShell active="library">
+    <main className="library-page">
       <h1>My library</h1>
       <nav className="row">
         <a className="button" href="/collaboration">Shared books and discussions</a>
@@ -142,5 +144,6 @@ export default function Library() {
         </section>
       )}
     </main>
+    </AppShell>
   );
 }
