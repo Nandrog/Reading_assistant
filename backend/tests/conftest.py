@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy
 import pymupdf
 import pytest
+import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -24,6 +25,7 @@ class FakeVoice(Voice):
 
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(audio, "_voice", FakeVoice())
     db.init()

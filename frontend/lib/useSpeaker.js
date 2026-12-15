@@ -36,8 +36,18 @@ export function useSpeaker() {
       loaded.current.set(url, (async () => {
         let blob = await store.get("audio", url).catch(() => null);
         if (!blob) {
-          const response = await fetch(url);
-          if (!response.ok) throw new Error("no audio");
+          let response = null;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              response = await fetch(url);
+              if (response.ok) break;
+              if (![502, 503, 504].includes(response.status) || attempt === 3) break;
+            } catch {
+              if (attempt === 3) throw new Error("audio unavailable");
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+          }
+          if (!response?.ok) throw new Error("no audio");
           blob = await response.blob();
         }
         return URL.createObjectURL(blob);
@@ -81,7 +91,7 @@ export function useSpeaker() {
     a.onerror = () => {
       if (mine !== turn.current) return;
       setPlaying(false);
-      setProblem("This audio could not be loaded. If you are offline, download the section first.");
+      setProblem("The audio is still being prepared or could not be reached. Please try again.");
     };
     try {
       await a.play();
