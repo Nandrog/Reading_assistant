@@ -1,6 +1,6 @@
 "use client";
 // The book on the whole screen, with magnification.
-// Keys: Esc closes, + and - zoom, 0 shows the whole page, left and right turn pages, space pauses.
+// Keys: Esc closes, + and - zoom, 0 shows the whole page, left and right turn pages, space pauses, s skips a picture.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const ZOOMS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -46,6 +46,7 @@ export function useFullScreen(scroller, actions) {
       else if (event.key === "0") magnify(0);
       else if (event.key === "ArrowLeft") latest.current.flip(-1);
       else if (event.key === "ArrowRight") latest.current.flip(1);
+      else if (event.key === "s") latest.current.onSkipPicture?.();
       else if (event.key === " " && event.target.tagName !== "BUTTON") latest.current.onToggle?.();
       else return;
       event.preventDefault();

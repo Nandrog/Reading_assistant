@@ -1,5 +1,6 @@
 "use client";
 // One audio element that plays a list of sentences, one clip each.
+// A sentence may carry a picture: a function that fetches sentences describing it, played after it.
 // Speed uses playbackRate with preservesPitch, so the voice stays natural.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { request } from "./api";
@@ -12,6 +13,9 @@ export function useSpeaker() {
   const rate = useRef(1);
   const loaded = useRef(new Map()); // sentences already in memory, so there is no gap between them
   const hurry = useRef(false);      // "Start now" was pressed
+  const pictures = useRef(true);    // read picture descriptions
+  const [picture, setPicture] = useState(null); // "looking" or "reading" while on a description
+  const [missed, setMissed] = useState(false);  // a picture could not be described
   const [playing, setPlaying] = useState(false);
   const [problem, setProblem] = useState("");
   const [preparing, setPreparing] = useState(null); // { ready, total, wait } while audio is being made
@@ -67,7 +71,8 @@ export function useSpeaker() {
     }
   }, []);
 
-  const playIndex = useCallback(async (index) => {
+  // part is -1 for the sentence itself, or the position within its picture's description.
+  const playIndex = useCallback(async (index, part = -1) => {
     const current = job.current;
     if (!current) return;
     const mine = ++turn.current;
@@ -79,15 +84,32 @@ export function useSpeaker() {
       return;
     }
     current.index = index;
+    current.part = part;
     current.onIndex?.(index);
     setProblem("");
     setPlaying(true);
-    const url = current.items[index].audio;
+    const item = current.items[index];
+    let url = item.audio;
+    let after = () => (pictures.current && typeof item.picture === "function"
+      ? playIndex(index, 0) : playIndex(index + 1));
+    if (part < 0) setPicture(null);
+    else {
+      a.pause();
+      setPicture("looking");
+      const clips = await item.picture().catch(() => null);
+      if (mine !== turn.current) return;
+      if (!clips) setMissed(true);
+      if (!clips || part >= clips.length || !pictures.current) return playIndex(index + 1);
+      setPicture("reading");
+      url = clips[part].audio;
+      after = () => playIndex(index, part + 1);
+      if (clips[part + 1]) load(clips[part + 1].audio);
+    }
     const source = await load(url);
     if (mine !== turn.current) return;
     a.src = source || url;
     applyRate();
-    a.onended = () => mine === turn.current && playIndex(index + 1);
+    a.onended = () => mine === turn.current && after();
     a.onerror = () => {
       if (mine !== turn.current) return;
       setPlaying(false);
@@ -101,7 +123,7 @@ export function useSpeaker() {
     // Bring the next sentences into memory now.
     const nearby = current.items.slice(index, index + 4).map((item) => item.audio);
     nearby.slice(1).forEach(load);
-    forget(new Set(nearby));
+    forget(new Set([url, ...nearby]));
   }, [element, applyRate, load, forget]);
 
   // Wait until enough audio is made that playing will not have to stop and wait for the voice.
@@ -130,14 +152,16 @@ export function useSpeaker() {
       if (mine !== turn.current) return;
       setPreparing(null);
     }
-    playIndex(index);
+    playIndex(index, current.part);
   }, [playIndex]);
 
   const methods = useMemo(() => ({
     // gate: for long reading, get far enough ahead before starting.
-    play(items, from = 0, { onIndex, onDone, gate = false } = {}) {
-      job.current = { items, index: from, onIndex, onDone, gate };
+    play(items, from = 0, { onIndex, onDone, gate = false, part = -1 } = {}) {
+      job.current = { items, index: from, onIndex, onDone, gate, part };
       setPreparing(null);
+      setPicture(null);
+      setMissed(false);
       start(Math.min(from, Math.max(0, items.length - 1)));
     },
     startNow() {
@@ -157,6 +181,7 @@ export function useSpeaker() {
       turn.current++;
       setPreparing(null);
       job.current = null;
+      setPicture(null);
       element().pause();
       for (const [url, made] of loaded.current) {
         made.then((objectUrl) => objectUrl && URL.revokeObjectURL(objectUrl));
@@ -165,7 +190,19 @@ export function useSpeaker() {
       setPlaying(false);
     },
     jump(index) {
-      if (job.current) start(Math.max(0, Math.min(index, job.current.items.length - 1)));
+      if (!job.current) return;
+      job.current.part = -1;
+      start(Math.max(0, Math.min(index, job.current.items.length - 1)));
+    },
+    skipPicture() {
+      if (!job.current || job.current.part < 0) return;
+      job.current.part = -1;
+      setPicture(null);
+      start(job.current.index + 1);
+    },
+    setPictures(wanted) {
+      pictures.current = wanted;
+      if (!wanted) this.skipPicture();
     },
     snapshot: () => job.current && { ...job.current },
     setRate(value) {
@@ -179,5 +216,5 @@ export function useSpeaker() {
     forget(new Set());
   }, [methods, forget]);
 
-  return { ...methods, playing, problem, preparing };
+  return { ...methods, playing, problem, preparing, picture, missed };
 }

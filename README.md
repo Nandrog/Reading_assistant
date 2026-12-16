@@ -135,6 +135,14 @@ average time a day. The player and the library show a short version. A chapter c
 you have moved on to the next one. If you fall behind, **Start the goal again from today** gives a
 fresh plan. The goal is saved per book and shared by your laptop and phone.
 
+## Pictures
+
+When the reading reaches a figure, it reads the caption and then a description of what the picture
+shows. Press **Skip picture** (or **s** in full screen) to go on, or choose **Options > Pictures >
+Skip** to leave descriptions out. A description is written by the vision model the first time and
+then kept, so this uses your Groq allowance, also in **Just read** mode. Code listings and tables are
+not treated as pictures.
+
 ## Using the player
 
 | Control | What it does |
@@ -189,10 +197,8 @@ requests through the Next.js frontend on Vercel.
 
 1. In Render, create a new Blueprint and select this repository. Set `GROQ_API_KEY` to
    a newly created Groq key when prompted. Do not use the key from a local `.env` file.
-2. This blueprint uses Render's free web-service plan. The service sleeps after inactivity,
-   and its filesystem is ephemeral: the SQLite database, uploaded PDFs, page images and
-   generated audio can be removed when the service restarts or redeploys. Add persistent
-   disk storage or external object/database storage before relying on saved user data.
+2. Also set `DATABASE_URL` in Render (see "Where books are kept" below). The free plan's
+   disk is wiped whenever the service restarts, so without it every uploaded book is lost.
 3. Deploy the API and record its HTTPS URL, for example
    `https://reading-assistant-api.onrender.com`.
 4. In Vercel, import the same repository and set the project root directory to
@@ -203,6 +209,27 @@ requests through the Next.js frontend on Vercel.
 The PDF parser is set to `fast` by default in the blueprint. The optional `marker`
 parser also requires installing `backend/requirements-marker.txt`, native dependencies,
 and enough Render memory. The Kokoro model files are downloaded during Render builds.
+
+## Where books are kept
+
+With no `DATABASE_URL`, everything is in `data/reading_bot.db` on this computer. With
+`DATABASE_URL` set, the reading server keeps books and progress in PostgreSQL, so a
+server on the internet and your laptop show the same library.
+
+- The reading server creates its own tables, in a separate schema (a named group of
+  tables) called `reading`. It does not touch the tables that Prisma manages.
+- A copy of each PDF is stored there too. After a restart the server fetches the PDF back
+  and makes page pictures, figures and audio again, so the first page is slower.
+- Each book takes roughly its PDF size plus a little. Check your database's size limit.
+
+To copy the books you already have on this laptop (run once, from `backend`):
+
+```powershell
+.\.venv\Scripts\python -m app.copy_to_postgres          # only lists what would be copied
+.\.venv\Scripts\python -m app.copy_to_postgres --copy   # copies it
+```
+
+It does nothing if the online library already has books. Your local file is only read.
 
 ## Supabase authentication and collaboration
 
@@ -220,9 +247,7 @@ chat, comments and assigned summary tasks.
 7. Run `npm run prisma:generate` and `npm run prisma:migrate` for local development.
 
 Set the same Supabase and database variables in Vercel. Set `BACKEND_URL` to the Render
-service URL. The existing backend is still SQLite-backed until the library endpoints are
-migrated to PostgreSQL; collaboration metadata, accounts and discussions already use
-Prisma/PostgreSQL.
+service URL.
 
 The collaboration routes require Supabase authentication. Vercel platform limits still
 apply to uploads and serverless execution time; a public textbook upload may need direct
@@ -236,6 +261,9 @@ cd frontend; npm test; cd ..
 ```
 
 The tests use a pretend voice and a pretend AI, so they need no internet and no key.
+
+To run the Python tests against PostgreSQL as well, set `TEST_DATABASE_URL` to a throwaway
+database. The tests erase its `reading` schema, so never point it at your real one.
 
 ## Settings in `.env`
 

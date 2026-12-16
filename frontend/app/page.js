@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { flushQueue, loadEstimate, loadLibrary, request } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Offline, flushQueue, loadEstimate, loadLibrary, request } from "@/lib/api";
 import { goalPlan, inCalendar, inWords, overview } from "@/lib/estimate";
 import * as store from "@/lib/store";
 import { useSpeaker } from "@/lib/useSpeaker";
@@ -15,12 +15,17 @@ export default function Library() {
   const speaker = useSpeaker();
   const [sizes, setSizes] = useState({}); // by book id, for the "time left" lines
 
+  const retry = useRef(null);
+  useEffect(() => () => clearTimeout(retry.current), []);
+
   const refresh = useCallback(async () => {
     try {
       setLibrary(await loadLibrary());
+      setError("");
       setAnswers(await store.values("answers"));
     } catch (e) {
       setError(e.message);
+      if (e instanceof Offline) retry.current = setTimeout(refresh, 15000);
     }
   }, []);
 
@@ -30,6 +35,13 @@ export default function Library() {
     window.addEventListener("online", sync);
     return () => window.removeEventListener("online", sync);
   }, [refresh]);
+
+  // Showing the saved library: keep trying until the server answers.
+  useEffect(() => {
+    if (!library?.offline) return;
+    const timer = setTimeout(refresh, 15000);
+    return () => clearTimeout(timer);
+  }, [library, refresh]);
 
   const ids = library?.books.map((b) => b.id).join();
   useEffect(() => {
@@ -96,7 +108,11 @@ export default function Library() {
       <nav className="row">
         <a className="button" href="/collaboration">Shared books and discussions</a>
       </nav>
-      {library?.offline && <p className="status">Offline: showing the saved library.</p>}
+      {library?.offline && <p className="status">{navigator.onLine
+        ? "The reading server is not answering, so this is the saved library. Trying again…"
+        : "Offline: showing the saved library."}</p>}
+      {!library && !error && <p className="status" role="status">
+        Connecting to the reading server. This can take a minute if it has been asleep.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {busy && <p className="status" role="status">{busy}</p>}
 

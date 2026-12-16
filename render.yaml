@@ -18,6 +18,13 @@ services:
         value: 3.12.10
       - key: GROQ_API_KEY
         sync: false
+      # Without this the server keeps books on its own disk, which the free plan wipes on every restart.
+      - key: DATABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
       - key: DATA_DIR
         value: data
       - key: KOKORO_MODEL_PATH

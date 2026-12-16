@@ -24,7 +24,15 @@ export function StoredImage({ url, alt, ...rest }) {
     }
     return () => { gone = true; };
   }, [url]);
-  if (failed) return <span className="missing">This page is not downloaded.</span>;
+  if (failed) {
+    return (
+      <span className="missing">
+        {navigator.onLine ? "This page could not be loaded. " : "This page is not downloaded."}
+        {navigator.onLine &&
+          <button onClick={(e) => { e.stopPropagation(); setFailed(false); }}>Try again</button>}
+      </span>
+    );
+  }
   return source ? <img src={source} alt={alt} draggable="false" onError={() => setFailed(true)} {...rest} /> : null;
 }
 
@@ -66,7 +74,7 @@ function Page({ number, book, side = "" }) {
 
 // layout: from the server. current: the sentence being read (null = no highlighting).
 // onToggle (play or pause) is left out until reading has started.
-export default function BookView({ layout, current, onJump, playing, onToggle }) {
+export default function BookView({ layout, current, onJump, playing, onToggle, onSkipPicture }) {
   const wide = useWide();
   const step = wide ? 2 : 1;
   const count = layout.page_count;
@@ -121,7 +129,7 @@ export default function BookView({ layout, current, onJump, playing, onToggle })
     open(next);
   }
 
-  const full = useFullScreen(scroller, { flip, onToggle });
+  const full = useFullScreen(scroller, { flip, onToggle, onSkipPicture });
   const { zoom } = full;
 
   // On a narrow or magnified view, keep the line being read in sight.
@@ -241,6 +249,7 @@ export default function BookView({ layout, current, onJump, playing, onToggle })
           <button onClick={() => flip(1)} disabled={!canGoOn}>Next page</button>
           {onToggle && <button onClick={onToggle}>{playing ? "Pause" : "Play"}</button>}
           {!follow && <button onClick={() => setFollow(true)}>Back to the reading</button>}
+          {onSkipPicture && <button onClick={onSkipPicture}>Skip picture</button>}
           <button className="primary" onClick={full.leave}>Close (Esc)</button>
         </div>
       )}

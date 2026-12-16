@@ -57,7 +57,8 @@ def register(texts):
     """Remember which text belongs to which audio id. Returns the ids."""
     ids = [clip_hash(t) for t in texts]
     with db.connect() as c:
-        c.executemany("INSERT OR IGNORE INTO audio_clip (hash, text, voice, created) VALUES (?,?,?,?)",
+        c.executemany("INSERT INTO audio_clip (hash, text, voice, created) VALUES (?,?,?,?) "
+                      "ON CONFLICT (hash) DO NOTHING",
                       [(i, t, voice().name, time.time()) for i, t in zip(ids, texts)])
     return ids
 

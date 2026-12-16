@@ -26,6 +26,12 @@ class FakeVoice(Voice):
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    test_postgres = os.getenv("TEST_DATABASE_URL")  # a throwaway database: its "reading" schema is erased
+    if test_postgres:
+        import psycopg
+        with psycopg.connect(test_postgres) as connection:
+            connection.execute("DROP SCHEMA IF EXISTS reading CASCADE")
+        monkeypatch.setenv("DATABASE_URL", test_postgres)
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(audio, "_voice", FakeVoice())
     db.init()

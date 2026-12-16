@@ -9,7 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from .. import config, db
-from . import cleaning, fast_extract, marker_extract, outline
+from . import cleaning, fast_extract, files, marker_extract, outline
 from .spoken import sentences_for
 
 MATH_FONTS = re.compile(r"cmmi|cmsy|cmex|msam|msbm|math|stix|euclid|symbol", re.I)
@@ -110,17 +110,25 @@ def add_book(path, title=None, engine=None, progress=print, source_name=None):
 
     with db.connect() as c:
         order = c.execute("SELECT COALESCE(MAX(library_order), 0) + 1 FROM book").fetchone()[0]
-        book_id = c.execute("INSERT INTO book (title, file, source, library_order, engine, created) VALUES (?,?,?,?,?,?)",
-                            (title, str(stored), source_name or path.name, order, engine, time.time())).lastrowid
+        book_id = c.execute("INSERT INTO book (title, file, source, library_order, engine, created) "
+                            "VALUES (?,?,?,?,?,?) RETURNING id",
+                            (title, str(stored), source_name or path.name, order, engine, time.time())).fetchone()[0]
+        sections = []
         for position, chapter in enumerate(chapters):
-            chapter_id = c.execute("INSERT INTO chapter (book_id, position, title) VALUES (?,?,?)",
-                                   (book_id, position, chapter.title)).lastrowid
+            chapter_id = c.execute("INSERT INTO chapter (book_id, position, title) VALUES (?,?,?) RETURNING id",
+                                   (book_id, position, chapter.title)).fetchone()[0]
             for n, u in enumerate(chapter.units):
                 name = f"{u.title} (part {u.part} of {u.parts})" if u.parts > 1 else u.title
-                c.execute("INSERT INTO section (chapter_id, position, title, start_page, start_heading, "
-                          "end_page, end_heading, part, parts) VALUES (?,?,?,?,?,?,?,?,?)",
-                          (chapter_id, n, name, u.start_page, u.start_heading, u.end_page, u.end_heading,
-                           u.part, u.parts))
+                sections.append((chapter_id, n, name, u.start_page, u.start_heading, u.end_page, u.end_heading,
+                                 u.part, u.parts))
+        # All at once: one at a time is slow with an online database.
+        c.executemany("INSERT INTO section (chapter_id, position, title, start_page, start_heading, "
+                      "end_page, end_heading, part, parts) VALUES (?,?,?,?,?,?,?,?,?)", sections)
+    try:
+        files.keep(book_id, stored)
+    except Exception:
+        db.run("DELETE FROM book WHERE id = ?", book_id)  # half a book is no use
+        raise
     return book_id
 
 
@@ -141,7 +149,7 @@ def prepare_section(section_id):
 
         image_dir = config.DATA_DIR / "images" / str(row["book_id"]) / str(section_id)
         engine = marker_extract if row["engine"] == "marker" else fast_extract
-        blocks = engine.extract(row["file"], row["start_page"], row["end_page"], image_dir)
+        blocks = engine.extract(files.pdf_path(row["book_id"]), row["start_page"], row["end_page"], image_dir)
         blocks = cleaning.cut_between(blocks, row["start_page"], row["start_heading"],
                                       row["end_page"], row["end_heading"])
         blocks = cleaning.remove_page_furniture(blocks)
@@ -157,7 +165,8 @@ def prepare_section(section_id):
                 for b in blocks]
 
         with db.connect() as c:
-            c.executemany("INSERT OR REPLACE INTO sentence VALUES (?,?,?,?)",
+            c.executemany("INSERT INTO sentence (section_id, idx, paragraph, text) VALUES (?,?,?,?) "
+                          "ON CONFLICT (section_id, idx) DO UPDATE SET paragraph = excluded.paragraph, text = excluded.text",
                           [(section_id, i, paragraph, text) for i, (paragraph, text) in enumerate(sentences)])
             for f in figures:
                 c.execute("INSERT INTO figure (section_id, label, image_path, caption) VALUES (?,?,?,?)",

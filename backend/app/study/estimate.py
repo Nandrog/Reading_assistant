@@ -10,7 +10,7 @@ import time
 import pymupdf
 
 from .. import db
-from ..books import importer
+from ..books import files, importer
 from ..speech import audio
 
 KINDS = ("read", "ask", "full", "section", "chapter", "book")  # three study modes, three conversations
@@ -32,7 +32,7 @@ def _count_words(book_id):
                       "AND s.id NOT IN (SELECT section_id FROM section_size)", book_id)
     if not missing:
         return
-    with pymupdf.open(db.one("SELECT file FROM book WHERE id = ?", book_id)["file"]) as doc:
+    with pymupdf.open(files.pdf_path(book_id)) as doc:
         offsets, texts, total = importer._word_offsets(doc)
 
     def place(page, heading):
@@ -48,7 +48,8 @@ def _count_words(book_id):
             end = offsets[s["end_page"]] if s["end_page"] < len(offsets) else total
         rows.append((s["id"], max(0, end - start) // s["parts"]))
     with db.connect() as c:
-        c.executemany("INSERT OR REPLACE INTO section_size VALUES (?,?)", rows)
+        c.executemany("INSERT INTO section_size (section_id, words) VALUES (?,?) "
+                      "ON CONFLICT (section_id) DO UPDATE SET words = excluded.words", rows)
 
 
 def letters_per_second():
@@ -69,7 +70,7 @@ def totals():
     result = {}
     for kind in KINDS:
         result[kind] = db.one("SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(covered), 0) AS covered, "
-                              "COUNT(*) AS count FROM (SELECT * FROM pace WHERE kind = ? ORDER BY id DESC LIMIT 500)",
+                              "COUNT(*) AS count FROM (SELECT * FROM pace WHERE kind = ? ORDER BY id DESC LIMIT 500) AS recent",
                               kind)
     return result
 

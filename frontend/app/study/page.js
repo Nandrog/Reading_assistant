@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AskBar from "@/components/AskBar";
 import BookView, { StoredImage } from "@/components/BookView";
 import { goalLine } from "@/components/Goal";
-import { Offline, flushQueue, loadEstimate, loadExplanation, loadLayout, loadLibrary, loadProgress, loadSection, request,
+import { Offline, flushQueue, loadEstimate, loadExplanation, loadLayout, loadLibrary, loadPicture, loadProgress,
+  loadSection, picturesWanted, request,
   saveProgress, saveBookMode, savePace, saveSettings, transcribe } from "@/lib/api";
 import { ENOUGH, addPace, chaptersDone, goalPlan, inWords, timeLeft } from "@/lib/estimate";
 import { MODES, advance, changeSpeed, fitToMode, parseCommand, validPosition } from "@/lib/flow";
@@ -36,6 +37,8 @@ export default function Study() {
   const [layout, setLayout] = useState(null);  // pages of this section and where each sentence is
   const [view, setView] = useState("book");    // "book" or "text"
   const [sizes, setSizes] = useState(null);    // for the "time left" estimate
+  const [readPictures, setReadPictures] = useState(true);
+  const described = useRef(new Map()); // picture descriptions asked for during this visit
 
   const entry = useRef(0);          // changes each time we move, so late replies are ignored
   const positionRef = useRef(null);
@@ -109,7 +112,9 @@ export default function Study() {
 
   useEffect(() => {
     setView(localStorage.getItem("view") || "book");
-  }, []);
+    setReadPictures(picturesWanted());
+    speaker.setPictures(picturesWanted());
+  }, [speaker]);
   useEffect(() => {
     if (!section?.id) return undefined;
     let gone = false;
@@ -132,7 +137,7 @@ export default function Study() {
   useStudyClock({
     started, mode, sectionId: position?.sectionId, phase: position?.phase, sentence: position?.sentence,
     talk: TALK_KINDS[position?.phase], opened: messages.length > 0, playing: speaker.playing,
-    waiting: Boolean(speaker.preparing), busy,
+    waiting: Boolean(speaker.preparing) || speaker.picture === "looking", busy,
     audioSeconds: line && sizes && speed ? line.text.length / sizes.letters_per_second / speed : 0,
   }, (record) => {
     setSizes((d) => d && addPace(d, record));
@@ -140,6 +145,30 @@ export default function Study() {
   });
   useEffect(() => { currentLine.current?.scrollIntoView({ block: "center", behavior: "smooth" }); },
     [position?.sentence, position?.phase]);
+
+  // The section's sentences, with each picture ready to be fetched when the reading gets there.
+  const withPictures = useCallback((data) => data.sentences.map((s) => {
+    if (s.picture === undefined) return s;
+    const key = `${data.id}:${s.picture}`;
+    const picture = () => {
+      if (!described.current.has(key)) {
+        described.current.set(key, loadPicture(data.id, s.picture).catch((e) => {
+          described.current.delete(key); // try again next time
+          throw e;
+        }));
+      }
+      return described.current.get(key);
+    };
+    return { ...s, picture };
+  }), []);
+
+  // Describe a section's pictures ahead of the voice, one at a time.
+  const describeAhead = useCallback(async (list, stale) => {
+    for (const s of list) {
+      if (stale() || !picturesWanted()) return;
+      if (s.picture) await s.picture().catch(() => {});
+    }
+  }, []);
 
   // ---------- moving through the phases ----------
   const enter = useCallback(async (wanted) => {
@@ -178,11 +207,13 @@ export default function Study() {
 
       if (target.phase === "READING") {
         setMessages([]);
-        setSentences(data.sentences);
+        const list = withPictures(data);
+        setSentences(list);
+        describeAhead(list, stale);
         const explain = modeRef.current === "full";
         request(`/sections/${target.sectionId}/buffer`, { method: "POST", json: { depth, explain } }).catch(() => {});
         speaker.setRate(settingsRef.current.reading_speed);
-        speaker.play(data.sentences, target.sentence, { onIndex, onDone: next, gate: true });
+        speaker.play(list, target.sentence, { onIndex, onDone: next, gate: true });
       } else if (target.phase === "EXPLAINING") {
         setSentences([]);
         setStatus("Preparing the explanation…");
@@ -219,7 +250,7 @@ export default function Study() {
         next();
       } else setError(e.message);
     }
-  }, [move, speaker, applyBookMode, loadNeeds]);
+  }, [move, speaker, applyBookMode, loadNeeds, withPictures, describeAhead]);
 
   const continueOn = useCallback(() => {
     const now = positionRef.current;
@@ -454,6 +485,13 @@ export default function Study() {
   const plan = left && book.goal && book.chapters.length > 1 &&
     goalPlan(book.goal, { total: book.chapters.length, done: chaptersDone(book, position), left });
 
+  function choosePictures(wanted) {
+    localStorage.setItem("pictures", wanted ? "read" : "skip");
+    setReadPictures(wanted);
+    speaker.setPictures(wanted);
+    if (wanted) describeAhead(sentences, () => false);
+  }
+
   function chooseView(next) {
     setView(next);
     localStorage.setItem("view", next);
@@ -486,6 +524,7 @@ export default function Study() {
       {showBook && (
         <BookView key={position.bookId} layout={layout} current={bookSentence} playing={speaker.playing}
           onToggle={started && !playingAnswer ? (speaker.playing ? speaker.pause : speaker.resume) : undefined}
+          onSkipPicture={speaker.picture ? speaker.skipPicture : undefined}
           onJump={(i) => started && position.phase === "READING" && !answering.current && speaker.jump(i)} />
       )}
       {!showBook && <div className="text">
@@ -554,6 +593,15 @@ export default function Study() {
                 onClick={() => speaker.jump(position.sentence + 1)}>Next</button>
             </div>
           )}
+          {speaker.picture && !talking && !playingAnswer && (
+            <div className="picture-note">
+              <span role="status">
+                {speaker.picture === "looking" ? "Looking at the picture…" : "Describing the picture"}
+              </span>
+              <button className="primary" onClick={speaker.skipPicture}>Skip picture</button>
+            </div>
+          )}
+          {speaker.missed && <p className="status">A picture could not be described, so it was skipped.</p>}
           <div className="pair">
             {!talking && !playingAnswer && <button onClick={didNotGetThat}>I didn&apos;t get that</button>}
             {position.phase === "READING" && <button onClick={skipToExplanation}>
@@ -610,6 +658,13 @@ export default function Study() {
               </button>
             </div>
           </>}
+          <p className="muted small">Pictures</p>
+          <div className="modes" role="group" aria-label="Pictures">
+            <button className={readPictures ? "primary" : ""} aria-pressed={readPictures}
+              onClick={() => choosePictures(true)}>Read aloud</button>
+            <button className={readPictures ? "" : "primary"} aria-pressed={!readPictures}
+              onClick={() => choosePictures(false)}>Skip</button>
+          </div>
           <label className="row small">Explanation depth
             <select value={settings.depth} onChange={(e) => updateSettings({ depth: e.target.value })}>
               <option value="quick">quick</option><option value="normal">normal</option><option value="deep">deep</option>

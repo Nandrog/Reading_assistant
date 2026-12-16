@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from . import config, db
-from .books import importer, layout
+from .books import files, importer, layout
+from .books.spoken import clean_prose
 from .speech import audio
 from .study import buffer, estimate, progress
 from .tutor import groq_client, tutor
@@ -133,7 +134,7 @@ def delete_book(book_id: int):
         raise KeyError("No such book")
     with estimate.LOCK:  # a count for "time left" may have the file open
         db.run("DELETE FROM book WHERE id = ?", book_id)
-        Path(row["file"]).unlink(missing_ok=True)  # our own copy, never your original
+        files.local_pdf(row["file"]).unlink(missing_ok=True)  # our own copy, never your original
     shutil.rmtree(config.DATA_DIR / "images" / str(book_id), ignore_errors=True)
     return {"ok": True}
 
@@ -176,7 +177,9 @@ def set_goal(book_id: int, body: GoalBody):
     elif body.started is None:
         raise ValueError("A goal needs a start date.")
     else:
-        db.run("INSERT OR REPLACE INTO goal VALUES (?,?,?,?)",
+        db.run("INSERT INTO goal (book_id, chapters, started, first_chapter) VALUES (?,?,?,?) "
+               "ON CONFLICT (book_id) DO UPDATE SET chapters = excluded.chapters, started = excluded.started, "
+               "first_chapter = excluded.first_chapter",
                book_id, body.chapters, body.started.isoformat(), body.first_chapter)
     return {"ok": True}
 
@@ -209,22 +212,35 @@ def section(section_id: int):
     importer.prepare_section(section_id)
     info = tutor.section_info(section_id)
     rows = db.all_("SELECT paragraph, text FROM sentence WHERE section_id = ? ORDER BY idx", section_id)
-    sentences = [{**clip, "paragraph": r["paragraph"]}
-                 for clip, r in zip(clips([r["text"] for r in rows]), rows)]
+    # A picture is announced by its caption; what it shows is fetched separately, when wanted.
+    blocks = json.loads(db.one("SELECT blocks FROM section WHERE id = ?", section_id)["blocks"])
+    pictures = {n: clean_prose(b.get("caption") or "A figure appears here.")
+                for n, b in enumerate(blocks) if b["kind"] == "figure"}
+    texts = [pictures.get(r["paragraph"], r["text"]) for r in rows]
+    sentences = [{**clip, "paragraph": r["paragraph"],
+                  **({"picture": r["paragraph"]} if r["paragraph"] in pictures else {})}
+                 for clip, r in zip(clips(texts), rows)]
     figures = [{"label": f["label"], "caption": f["caption"], "url": f"/api/figures/{f['id']}"}
                for f in db.all_("SELECT * FROM figure WHERE section_id = ? ORDER BY id", section_id)]
     return {**info, "sentences": sentences, "figures": figures}
+
+
+@app.post("/api/sections/{section_id}/pictures/{paragraph}")
+def picture(section_id: int, paragraph: int):
+    sentences = tutor.picture_sentences(section_id, paragraph)
+    audio.prefetch(sentences, audio.CURRENT)
+    return {"sentences": clips(sentences)}
 
 
 @app.get("/api/sections/{section_id}/layout")
 def section_layout(section_id: int):
     """The pages of a section and where each sentence is on them."""
     importer.prepare_section(section_id)
-    row = db.one("SELECT s.blocks, c.book_id, b.file FROM section s JOIN chapter c ON c.id = s.chapter_id "
-                 "JOIN book b ON b.id = c.book_id WHERE s.id = ?", section_id)
+    row = db.one("SELECT s.blocks, c.book_id FROM section s JOIN chapter c ON c.id = s.chapter_id "
+                 "WHERE s.id = ?", section_id)
     sentences = [(r["paragraph"], r["text"]) for r in
                  db.all_("SELECT paragraph, text FROM sentence WHERE section_id = ? ORDER BY idx", section_id)]
-    result = layout.section_layout(row["file"], sentences, json.loads(row["blocks"]))
+    result = layout.section_layout(files.pdf_path(row["book_id"]), sentences, json.loads(row["blocks"]))
     for page in result["pages"]:
         page["url"] = f"/api/books/{row['book_id']}/pages/{page['number']}"
     return result
@@ -232,19 +248,17 @@ def section_layout(section_id: int):
 
 @app.get("/api/books/{book_id}/pages/{number}")
 def book_page(book_id: int, number: int):
-    row = db.one("SELECT file FROM book WHERE id = ?", book_id)
-    if not row:
-        raise KeyError("No such book")
-    return FileResponse(layout.page_image(book_id, row["file"], number), media_type="image/png",
+    return FileResponse(layout.page_image(book_id, files.pdf_path(book_id), number), media_type="image/png",
                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/api/figures/{figure_id}")
 def figure_image(figure_id: int):
-    row = db.one("SELECT image_path FROM figure WHERE id = ?", figure_id)
-    if not row or not Path(row["image_path"]).is_file():
+    row = db.one("SELECT * FROM figure WHERE id = ?", figure_id)
+    path = row and files.figure_path(row)
+    if not path:
         raise KeyError("No such figure")
-    return FileResponse(row["image_path"])
+    return FileResponse(path)
 
 
 class DepthBody(BaseModel):

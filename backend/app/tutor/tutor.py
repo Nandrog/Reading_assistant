@@ -4,11 +4,12 @@ import json
 import re
 import threading
 import time
-from pathlib import Path
 
 from .. import db
+from ..books.files import figure_path
 from ..books.importer import prepare_section
 from ..books.sentences import split_sentences
+from ..books.spoken import clean_prose
 from . import groq_client, prompts
 
 MATERIAL_CHARS = 10_000   # about 2,500 tokens per request
@@ -78,21 +79,47 @@ def weak_points(book_id, chapter_id=None, section_id=None, limit=900):
     return _clip("\n".join(f"- {names.get(r['kind'], r['kind'])}: {_clip(r['detail'], 180)}" for r in rows), limit)
 
 
+def _describe(figure, background):
+    """Ask the AI what a picture shows, once. The answer is kept in the database."""
+    with _lock(("figure", figure["id"])):  # the explanation writer may want the same picture
+        saved = db.one("SELECT description FROM figure WHERE id = ?", figure["id"])
+        if saved and saved["description"]:
+            return saved["description"]
+        picture = figure_path(figure)
+        if not picture:
+            return None
+        try:
+            text = groq_client.describe_image(picture.read_bytes(),
+                                              f"{prompts.DESCRIBE_FIGURE}\nCaption: {figure['caption']}", background)
+        except groq_client.RateLimited:
+            raise
+        except groq_client.GroqError as error:  # carry on even if one picture fails
+            print(f"Could not describe {figure['label']}: {error}")
+            return None
+        db.run("UPDATE figure SET description = ? WHERE id = ?", text, figure["id"])
+        return text
+
+
 def _figure_descriptions(section_id, background):
     figures = db.all_("SELECT * FROM figure WHERE section_id = ? ORDER BY id", section_id)
     for figure in figures:
-        if figure["description"] or not Path(figure["image_path"]).is_file():
-            continue
-        try:
-            figure["description"] = groq_client.describe_image(
-                Path(figure["image_path"]).read_bytes(),
-                f"{prompts.DESCRIBE_FIGURE}\nCaption: {figure['caption']}", background)
-            db.run("UPDATE figure SET description = ? WHERE id = ?", figure["description"], figure["id"])
-        except groq_client.RateLimited:
-            raise
-        except groq_client.GroqError as error:  # explain the rest even if one picture fails
-            print(f"Could not describe {figure['label']}: {error}")
+        figure["description"] = figure["description"] or _describe(figure, background)
     return figures
+
+
+def picture_sentences(section_id, paragraph):
+    """What a picture shows, as sentences to read aloud."""
+    prepare_section(section_id)
+    blocks = json.loads(db.one("SELECT blocks FROM section WHERE id = ?", section_id)["blocks"])
+    if not (0 <= paragraph < len(blocks) and blocks[paragraph]["kind"] == "figure"):
+        raise KeyError("There is no picture there.")
+    figure = db.one("SELECT * FROM figure WHERE section_id = ? AND image_path = ?",
+                    section_id, blocks[paragraph].get("image"))
+    description = figure and _describe(figure, False)
+    if not description:
+        raise RuntimeError("The picture could not be described.")
+    spoken = speakable_sentences(clean_prose(to_speech(description)))
+    return ["In this picture:", *spoken, "That is the end of the picture."]
 
 
 def section_material(blocks, figures):
@@ -167,15 +194,17 @@ def explain(section_id, depth="deep", background=False):
 
         text = "\n".join(texts)
         sentences = speakable_sentences(text)
-        db.run("INSERT OR REPLACE INTO explanation VALUES (?,?,?,?,?)",
+        db.run("INSERT INTO explanation (section_id, depth, text, sentences, created) VALUES (?,?,?,?,?) "
+               "ON CONFLICT (section_id, depth) DO UPDATE SET text = excluded.text, sentences = excluded.sentences, "
+               "created = excluded.created",
                section_id, depth, text, json.dumps(sentences), time.time())
         db.run("UPDATE section SET summary = ? WHERE id = ?", _clip(" ".join(summaries), 500), section_id)
         return {"text": text, "sentences": sentences}
 
 
 def history(type_, book_id, chapter_id, section_id, limit=6):
-    rows = db.all_("SELECT role, text FROM message WHERE type = ? AND book_id = ? AND chapter_id IS ? "
-                   "AND section_id IS ? ORDER BY id DESC LIMIT ?", type_, book_id, chapter_id, section_id, limit)
+    rows = db.all_("SELECT role, text FROM message WHERE type = ? AND book_id = ? AND chapter_id IS NOT DISTINCT FROM ? "
+                   "AND section_id IS NOT DISTINCT FROM ? ORDER BY id DESC LIMIT ?", type_, book_id, chapter_id, section_id, limit)
     return [{"role": r["role"], "content": _clip(r["text"], 1200)} for r in reversed(rows)]
 
 
@@ -273,6 +302,8 @@ def chapter_summary(chapter_id, refresh=False):
     text = to_speech(groq_client.chat([{"role": "system", "content": prompts.CHAPTER_SUMMARY},
                                        {"role": "user", "content": f"{context}\n\nConversation:\n{said}"}], 1600))
     sentences = speakable_sentences(text)
-    db.run("INSERT OR REPLACE INTO chapter_summary VALUES (?,?,?,?)",
+    db.run("INSERT INTO chapter_summary (chapter_id, text, sentences, created) VALUES (?,?,?,?) "
+           "ON CONFLICT (chapter_id) DO UPDATE SET text = excluded.text, sentences = excluded.sentences, "
+           "created = excluded.created",
            chapter_id, text, json.dumps(sentences), time.time())
     return {"text": text, "sentences": sentences}

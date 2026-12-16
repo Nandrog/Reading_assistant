@@ -1,13 +1,17 @@
-"""SQLite database: one file, one user.
+"""The database: a local SQLite file, or PostgreSQL when DATABASE_URL is set.
 
-Every function opens a short-lived connection, so the web server's threads and
-the background workers never share one.
+The queries are written once, in SQL that both accept, with ? for values.
+On PostgreSQL the tables live in their own "reading" schema. That keeps them apart from
+the accounts and discussion tables that Prisma manages, and Supabase does not publish
+them through its web interface.
 """
 import json
 import sqlite3
 import time
 from contextlib import contextmanager
 import os
+import queue
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from contextvars import ContextVar
 
 from . import config
@@ -71,6 +75,9 @@ CREATE TABLE IF NOT EXISTS chapter_summary (
     chapter_id INTEGER PRIMARY KEY REFERENCES chapter(id) ON DELETE CASCADE,
     text TEXT NOT NULL, sentences TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS book_file (   -- a copy of each PDF, for servers whose disk is wiped (PostgreSQL only)
+    book_id INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE, part INTEGER NOT NULL, data BLOB NOT NULL,
+    PRIMARY KEY (book_id, part));
 CREATE TABLE IF NOT EXISTS goal (   -- reading goal: chapters a day, counted from a start date and chapter
     book_id INTEGER PRIMARY KEY REFERENCES book(id) ON DELETE CASCADE,
     chapters REAL NOT NULL, started TEXT NOT NULL, first_chapter INTEGER NOT NULL);
@@ -93,65 +100,109 @@ def db_path():
     return config.DATA_DIR / "reading_bot.db"
 
 
-def _postgres():
-    return bool(os.getenv("DATABASE_URL"))
+def postgres_url():
+    return os.getenv("DATABASE_URL", "")
 
 
-def _postgres_sql(sql):
-    sql = sql.replace("?", "%s")
-    replacements = {
-        " FROM book": ' FROM "Book"',
-        " JOIN book": ' JOIN "Book"',
-        " UPDATE book": ' UPDATE "Book"',
-        " INTO book": ' INTO "Book"',
-        " FROM chapter": ' FROM "Chapter"',
-        " JOIN chapter": ' JOIN "Chapter"',
-        " FROM section": ' FROM "Section"',
-        " JOIN section": ' JOIN "Section"',
-        " FROM sentence": ' FROM "Sentence"',
-        " FROM figure": ' FROM "Figure"',
-        " FROM explanation": ' FROM "Explanation"',
-        " FROM audio_clip": ' FROM "AudioClip"',
-        " FROM progress": ' FROM "ReadingProgress"',
-        " FROM message": ' FROM "StudyMessage"',
-        " FROM struggle": ' FROM "Struggle"',
-        " FROM chapter_summary": ' FROM "ChapterSummary"',
-        " FROM goal": ' FROM "ReadingGoal"',
-        " FROM section_size": ' FROM "SectionSize"',
-        " FROM pace": ' FROM "Pace"',
-        " FROM setting": ' FROM "UserSetting"',
-    }
-    for old, new in replacements.items():
-        sql = sql.replace(old, new)
-    columns = {
-        "book_id": "bookId", "chapter_id": "chapterId", "section_id": "sectionId",
-        "library_order": "libraryOrder", "start_page": "startPage",
-        "start_heading": "startHeading", "end_page": "endPage",
-        "end_heading": "endHeading", "image_path": "imagePath",
-        "first_chapter": "firstChapter", "created": "createdAt",
-        "updated": "updatedAt",
-    }
-    for old, new in columns.items():
-        sql = sql.replace(old, new)
-    return sql
+def _libpq_url(url):
+    """Supabase's address carries options meant for Prisma, which PostgreSQL itself rejects."""
+    parts = urlsplit(url)
+    prisma_only = {"pgbouncer", "connection_limit", "pool_timeout", "schema"}
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k not in prisma_only])
+    return urlunsplit(parts._replace(query=query))
+
+
+def schema_for_postgres():
+    sql = SCHEMA.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+    sql = sql.replace("id INTEGER PRIMARY KEY,", "id SERIAL PRIMARY KEY,")
+    # REAL is too coarse for times in PostgreSQL.
+    return sql.replace(" REAL", " DOUBLE PRECISION").replace(" BLOB", " BYTEA")
+
+
+class Row:
+    """Behaves like sqlite3.Row: read by name or by position, and dict(row) works."""
+
+    def __init__(self, names, values):
+        self.names, self.values = names, values
+
+    def keys(self):
+        return self.names
+
+    def __getitem__(self, key):
+        return self.values[key if isinstance(key, int) else self.names.index(key)]
+
+    def __iter__(self):
+        return iter(self.values)
+
+    def __len__(self):
+        return len(self.values)
+
+
+def _row_factory(cursor):
+    names = [c.name for c in cursor.description] if cursor.description else []
+    return lambda values: Row(names, values)
+
+
+def _clean(values):
+    # Text taken from PDFs can hold a zero byte, which PostgreSQL refuses.
+    return tuple(v.replace("\x00", "") if isinstance(v, str) else v for v in values)
+
+
+class _Postgres:
+    """Gives a PostgreSQL connection the same two methods the code uses on SQLite."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, args=()):
+        return self.conn.execute(sql.replace("?", "%s"), _clean(args))
+
+    def executemany(self, sql, rows):
+        cursor = self.conn.cursor()
+        cursor.executemany(sql.replace("?", "%s"), [_clean(r) for r in rows])
+        return cursor
+
+
+# Connecting to an online database takes a moment, so finished connections are kept for reuse.
+_idle: queue.LifoQueue = queue.LifoQueue(maxsize=5)
+
+
+def _open():
+    try:
+        import psycopg
+    except ImportError as error:
+        raise RuntimeError("Install the psycopg dependency to use DATABASE_URL.") from error
+    while True:
+        try:
+            url, conn = _idle.get_nowait()
+        except queue.Empty:
+            break
+        if url == postgres_url() and not conn.closed:
+            try:
+                conn.execute("SELECT 1")  # the server may have dropped it while it waited
+                return conn
+            except psycopg.Error:
+                pass
+        conn.close()
+    # Supabase's shared pooler cannot keep prepared statements.
+    return psycopg.connect(_libpq_url(postgres_url()), row_factory=_row_factory, prepare_threshold=None,
+                           connect_timeout=20)
 
 
 @contextmanager
 def connect():
-    if _postgres():
+    if postgres_url():
+        conn = _open()
         try:
-            import psycopg
-            from psycopg.rows import dict_row
-        except ImportError as error:
-            raise RuntimeError("Install the psycopg dependency to use DATABASE_URL.") from error
-        conn = psycopg.connect(os.getenv("DATABASE_URL"), row_factory=dict_row)
-        try:
-            yield conn
+            conn.execute("SET LOCAL search_path TO reading")  # lasts for this transaction only
+            yield _Postgres(conn)
             conn.commit()
-        except Exception:
-            conn.rollback()
+        except BaseException:
+            conn.close()  # closing also rolls back
             raise
-        finally:
+        try:
+            _idle.put_nowait((postgres_url(), conn))
+        except queue.Full:
             conn.close()
         return
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -166,46 +217,32 @@ def connect():
 
 
 def init():
-    if _postgres():
-        return
     with connect() as c:
-        c.execute("PRAGMA journal_mode = WAL")  # lets reads continue while a worker writes
-        c.executescript(SCHEMA)
+        if postgres_url():
+            c.execute("SELECT pg_advisory_xact_lock(7462001)")  # two servers starting at once take turns
+            c.execute("CREATE SCHEMA IF NOT EXISTS reading")
+            for statement in schema_for_postgres().split(";\n"):
+                if statement.strip():
+                    c.conn.execute(statement)
+        else:
+            c.execute("PRAGMA journal_mode = WAL")  # lets reads continue while a worker writes
+            c.executescript(SCHEMA)
 
 
 def one(sql, *args):
-    if _postgres():
-        with connect() as c:
-            row = c.execute(_postgres_sql(sql), args).fetchone()
-        return dict(row) if row else None
     with connect() as c:
         row = c.execute(sql, args).fetchone()
     return dict(row) if row else None
 
 
 def all_(sql, *args):
-    if _postgres():
-        with connect() as c:
-            return [dict(row) for row in c.execute(_postgres_sql(sql), args).fetchall()]
     with connect() as c:
         return [dict(r) for r in c.execute(sql, args).fetchall()]
 
 
 def run(sql, *args):
-    if _postgres():
-        sql = _postgres_sql(sql)
-        if "INSERT OR REPLACE INTO" in sql:
-            sql = sql.replace("INSERT OR REPLACE INTO", "INSERT INTO")
-            if "RETURNING" not in sql:
-                sql = sql.rstrip(";") + " ON CONFLICT DO NOTHING"
-        with connect() as c:
-            cursor = c.execute(sql, args)
-            if cursor.description:
-                row = cursor.fetchone()
-                return row["id"] if row and "id" in row else None
-            return cursor.rowcount
     with connect() as c:
-        return c.execute(sql, args).lastrowid
+        c.execute(sql, args)
 
 
 def get_settings():
@@ -219,17 +256,20 @@ def set_settings(changes: dict):
     with connect() as c:
         for key, value in changes.items():
             if key in DEFAULT_SETTINGS:
-                c.execute("INSERT OR REPLACE INTO setting VALUES (?, ?)", (key, json.dumps(value)))
+                c.execute("INSERT INTO setting (key, value) VALUES (?, ?) "
+                          "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, json.dumps(value)))
 
 
 def add_message(type_, book_id, chapter_id, section_id, role, text):
-    return run("INSERT INTO message (type, book_id, chapter_id, section_id, role, text, created) "
-               "VALUES (?,?,?,?,?,?,?)", type_, book_id, chapter_id, section_id, role, text, time.time())
+    return one("INSERT INTO message (type, book_id, chapter_id, section_id, role, text, created) "
+               "VALUES (?,?,?,?,?,?,?) RETURNING id",
+               type_, book_id, chapter_id, section_id, role, text, time.time())["id"]
 
 
 def add_struggle(book_id, chapter_id, section_id, kind, detail, pending=False):
     detail = detail[:600]
     if pending and one("SELECT 1 FROM struggle WHERE section_id = ? AND detail = ? AND pending = 1", section_id, detail):
         return None  # pressed twice on the same paragraph
-    return run("INSERT INTO struggle (book_id, chapter_id, section_id, kind, detail, created, pending) "
-               "VALUES (?,?,?,?,?,?,?)", book_id, chapter_id, section_id, kind, detail, time.time(), int(pending))
+    return one("INSERT INTO struggle (book_id, chapter_id, section_id, kind, detail, created, pending) "
+               "VALUES (?,?,?,?,?,?,?) RETURNING id",
+               book_id, chapter_id, section_id, kind, detail, time.time(), int(pending))["id"]
